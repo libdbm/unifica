@@ -1,0 +1,6 @@
+{
+  "rules": [
+    "S-F5"
+  ],
+  "description": "An empty constituent that fills two elements has separate variables in each, so $A and $B can differ."
+}

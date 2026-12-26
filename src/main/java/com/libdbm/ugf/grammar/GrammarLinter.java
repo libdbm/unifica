@@ -2,11 +2,11 @@ package com.libdbm.ugf.grammar;
 
 import com.libdbm.ugf.constraints.Expression;
 import com.libdbm.ugf.constraints.Predicates;
-import com.libdbm.ugf.features.Structure;
-import com.libdbm.ugf.features.Value;
+import com.libdbm.ugf.features.FeaturePath;
 import com.libdbm.ugf.features.Variable;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Linter for detecting common issues in unification grammars: - Unreachable rules (symbols never
@@ -226,14 +226,10 @@ public final class GrammarLinter {
       final var symbol = entry.getKey();
 
       for (final var rule : entry.getValue()) {
-        // Collect all labels in the RHS
-        final var labels = collectLabels(rule.rhs());
-
-        // Also add the LHS symbol (it's implicitly bound)
-        labels.add(symbol);
-
-        // Variables in the LHS features are bound by unification (S-F5)
-        variables(rule.lhs().features(), labels);
+        final var labels = new HashSet<>(GrammarRule.defined(rule.lhs(), rule.rhs()));
+        // The alternatives of one source production share its constraints, so any may define a
+        // label
+        labels.addAll(rule.labels());
 
         // Check each constraint
         for (final var constraint : rule.constraints()) {
@@ -439,69 +435,15 @@ public final class GrammarLinter {
     };
   }
 
-  private Set<String> collectLabels(final List<RuleElement> rhs) {
-    final var labels = new HashSet<String>();
-
-    for (final var elem : rhs) {
-      collectLabelsRecursive(elem, labels);
-    }
-
-    return labels;
-  }
-
-  private void collectLabelsRecursive(final RuleElement elem, final Set<String> labels) {
-    switch (elem) {
-      case RuleElement.Nonterminal nt -> {
-        if (nt.label() != null) labels.add(nt.label());
-        // Also add the nonterminal name itself (it's accessible in constraints)
-        labels.add(nt.name());
-        // Variables in its features are bound by unification (S-F5)
-        variables(nt.features(), labels);
-      }
-      case RuleElement.Terminal term -> {
-        if (term.label() != null) labels.add(term.label());
-      }
-      case RuleElement.Regex regex -> {
-        if (regex.label() != null) labels.add(regex.label());
-      }
-      case RuleElement.Repetition rep -> collectLabelsRecursive(rep.element(), labels);
-      case RuleElement.Alternation alt -> {
-        for (final var opt : alt.options()) {
-          collectLabelsRecursive(opt, labels);
-        }
-      }
-      case RuleElement.Sequence sequence -> {
-        for (final var element : sequence.elements()) {
-          collectLabelsRecursive(element, labels);
-        }
-      }
-      case RuleElement.StateAnnotation stateAnnotation -> {
-        // State annotations don't have labels
-      }
-      case RuleElement.TokenMatch tm -> {
-        if (tm.label() != null) labels.add(tm.label());
-        // Variables in its features are bound by unification (S-F5)
-        variables(tm.features(), labels);
-      }
-    }
-  }
-
-  private static void variables(final Value value, final Set<String> names) {
-    switch (value) {
-      case Variable variable -> names.add(variable.name());
-      case Structure structure ->
-          structure.keys().forEach(key -> variables(structure.get(key), names));
-      default -> {}
-    }
-  }
-
   private Set<String> extractVariables(final Expression expression) {
     final var vars = new HashSet<String>();
     switch (expression) {
       case Expression.Call call -> {
         for (final var arg : call.args()) {
-          if (arg instanceof Variable(String name)) {
-            vars.add(name);
+          switch (arg) {
+            case Variable(String name) -> vars.add(name);
+            case FeaturePath path -> vars.add(path.root());
+            default -> {}
           }
         }
       }
@@ -548,7 +490,7 @@ public final class GrammarLinter {
     final var issues = new ArrayList<LintIssue>();
     for (final var entry : grammar.rules().entrySet()) {
       for (final var rule : entry.getValue()) {
-        for (final var constraint : rule.constraints()) {
+        for (final var constraint : conjuncts(rule.constraints())) {
           if (constraint instanceof Expression.Weighted(Expression.Call call, long weight)
               && predicates.entry(call.name()) == null) {
             issues.add(
@@ -565,6 +507,17 @@ public final class GrammarLinter {
       }
     }
     return issues;
+  }
+
+  /** The top-level conjuncts, with unweighted conjunctions flattened (S-C6). */
+  private static List<Expression> conjuncts(final List<Expression> constraints) {
+    return constraints.stream()
+        .flatMap(
+            constraint ->
+                constraint instanceof Expression.And and
+                    ? conjuncts(and.terms()).stream()
+                    : Stream.of(constraint))
+        .toList();
   }
 
   /** Report containing all linting issues found. */

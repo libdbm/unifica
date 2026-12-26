@@ -3,6 +3,7 @@ package com.libdbm.ugf.constraints;
 import com.libdbm.ugf.features.Value;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * A constraint expression, evaluated for Boolean truth only (S-C1). A {@link Weighted} node records
@@ -11,6 +12,18 @@ import java.util.Objects;
  * weight survives inside a plan's expressions.
  */
 public sealed interface Expression {
+
+  /** True if this expression calls any predicate in {@code names}. */
+  default boolean calls(final Set<String> names) {
+    return switch (this) {
+      case Call call -> names.contains(call.name());
+      case And and -> and.terms().stream().anyMatch(term -> term.calls(names));
+      case Or or -> or.terms().stream().anyMatch(term -> term.calls(names));
+      case Not not -> not.term().calls(names);
+      case Weighted weighted -> weighted.term().calls(names);
+      case Literal literal -> false;
+    };
+  }
 
   /** Conjunction: true when every term is true. */
   record And(List<Expression> terms) implements Expression {

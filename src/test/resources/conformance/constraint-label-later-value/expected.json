@@ -1,0 +1,41 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "open yes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "open no",
+      "outcome": "rejected"
+    },
+    {
+      "input": "part yes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "part no",
+      "outcome": "rejected"
+    },
+    {
+      "input": "other yes",
+      "outcome": "rejected"
+    },
+    {
+      "input": "yes last",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "no last",
+      "outcome": "rejected"
+    }
+  ]
+}

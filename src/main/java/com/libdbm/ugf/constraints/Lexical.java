@@ -4,8 +4,11 @@ import com.libdbm.ugf.features.NumericConstant;
 import com.libdbm.ugf.features.StringConstant;
 import com.libdbm.ugf.features.Value;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The lexical predicates (S-C7): they read the lexical state stack or the character position, so
@@ -25,14 +28,14 @@ final class Lexical {
         Integer.MAX_VALUE,
         phase,
         (environment, args) ->
-            args.stream().anyMatch(arg -> text(arg).equals(environment.state())));
+            texts(environment, args).anyMatch(text -> text.equals(environment.state())));
     builder.add(
         "state_depth",
         1,
         1,
         phase,
         (environment, args) -> {
-          final var depth = integer(args.getFirst());
+          final var depth = integer(environment.resolve(args.getFirst()));
           return depth.isPresent() && environment.states().size() <= depth.getAsLong();
         });
     builder.add(
@@ -41,7 +44,7 @@ final class Lexical {
         Integer.MAX_VALUE,
         phase,
         (environment, args) ->
-            args.stream().anyMatch(arg -> environment.states().contains(text(arg))));
+            texts(environment, args).anyMatch(text -> environment.states().contains(text)));
     builder.add("at_char_start", 0, 0, phase, (environment, args) -> environment.position() == 0);
     builder.add(
         "at_char_position",
@@ -49,13 +52,18 @@ final class Lexical {
         1,
         phase,
         (environment, args) -> {
-          final var position = integer(args.getFirst());
+          final var position = integer(environment.resolve(args.getFirst()));
           return position.isPresent() && environment.position() == position.getAsLong();
         });
   }
 
-  private static String text(final Value value) {
-    return value instanceof StringConstant(String text) ? text : String.valueOf(value);
+  /** The texts of the arguments that resolve to a value with text (S-C9, S-C11). */
+  private static Stream<String> texts(final Environment environment, final List<Value> args) {
+    return args.stream()
+        .map(environment::resolve)
+        .filter(Objects::nonNull)
+        .map(Value::text)
+        .filter(Objects::nonNull);
   }
 
   /**

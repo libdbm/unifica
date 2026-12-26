@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-F5",
+    "S-G4"
+  ],
+  "description": "P makes $A and $B one variable, so the values of y that R gives to $B and T gives to $A conflict, and those of R and U agree. Nor does a repetition around the elements that link them."
+}

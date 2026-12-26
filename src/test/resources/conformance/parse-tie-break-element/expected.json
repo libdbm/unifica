@@ -1,0 +1,91 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "B",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": "b b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "B",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "symbol": "B",
+            "label": "x",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": "b b b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "B",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "symbol": "B",
+            "label": "x",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "symbol": "B",
+            "label": "x",
+            "children": [
+              {
+                "text": "b"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

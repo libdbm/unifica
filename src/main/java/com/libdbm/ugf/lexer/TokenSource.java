@@ -37,7 +37,7 @@ public interface TokenSource {
 
   private static Result<Graph, ErrorDetails> linear(final List<List<Token>> cells) {
     final var problems = new ArrayList<String>();
-    var previous = Integer.MIN_VALUE;
+    var previous = 0;
     for (var index = 0; index < cells.size(); index++) {
       final var cell = cells.get(index);
       if (cell.isEmpty()) {

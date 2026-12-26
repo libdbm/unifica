@@ -6,11 +6,13 @@ import com.libdbm.ugf.compiler.Production;
 import com.libdbm.ugf.constraints.Expression;
 import com.libdbm.ugf.constraints.Plan;
 import com.libdbm.ugf.features.Structure;
+import com.libdbm.ugf.features.Values;
 import com.libdbm.ugf.lexer.Edge;
 import com.libdbm.ugf.lexer.Graph;
 import com.libdbm.ugf.lexer.Node;
 import java.util.*;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 /**
  * Collects the diagnostics of one parse when they are enabled (PAR-8): tokenization, unification
@@ -18,6 +20,9 @@ import java.util.function.IntFunction;
  * {@link Limits#diagnostics()} records are kept. Not thread-safe; a session creates one per parse.
  */
 final class DiagnosticCollector {
+
+  /** The most characters of a feature value to record. */
+  private static final int SIZE = 1_000;
 
   private final Compiled compiled;
   private final Graph graph;
@@ -59,6 +64,13 @@ final class DiagnosticCollector {
     plan.soft()
         .forEach(group -> parts.add("(" + display(group.expression()) + "):" + group.weight()));
     return String.join(", ", parts);
+  }
+
+  /** A state's variable bindings, each value cut to a size. */
+  private static String display(final State state) {
+    return state.bindings.values().entrySet().stream()
+        .map(entry -> entry.getKey() + "=" + Values.display(entry.getValue(), SIZE))
+        .collect(Collectors.joining(", ", "{", "}"));
   }
 
   /** A readable rendering of a constraint expression for diagnostics. */
@@ -163,7 +175,7 @@ final class DiagnosticCollector {
                     state.origin.id(),
                     state.penalty,
                     ParseDiagnostics.State.REJECTED,
-                    state.bindings.values().toString()),
+                    display(state)),
                 span,
                 reason,
                 ParseDiagnostics.FailureKind.CONSTRAINT));
@@ -241,7 +253,7 @@ final class DiagnosticCollector {
                 state.origin.id(),
                 state.penalty,
                 state.complete() ? ParseDiagnostics.State.COMPLETE : ParseDiagnostics.State.ACTIVE,
-                state.complete() ? state.features.display() : state.bindings.values().toString());
+                state.complete() ? Values.display(state.features, SIZE) : display(state));
         items.add(item);
         if (state.complete()) {
           continue;

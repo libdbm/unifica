@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-P3",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "A cycle of unit productions declared before the production that leaves it. The cyclic derivation is no derivation, so one tree remains and the result is not ambiguous."
+}

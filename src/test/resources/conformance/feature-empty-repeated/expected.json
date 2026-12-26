@@ -1,0 +1,12 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "c d",
+      "outcome": "accepted",
+      "penalty": 0
+    }
+  ]
+}

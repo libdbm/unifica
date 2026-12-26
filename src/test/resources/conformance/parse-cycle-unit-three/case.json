@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-P3",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "A cycle through three symbols, entered from outside at each of them. Each entry excludes only derivations that contain the entered constituent twice, so P and R have one tree each. The start symbol prefers its first production, and is ambiguous because Q and R also derive the input."
+}

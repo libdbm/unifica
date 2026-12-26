@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-P3",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "Two constituents in sequence, each with a cycle of unit productions. Both keep their children."
+}

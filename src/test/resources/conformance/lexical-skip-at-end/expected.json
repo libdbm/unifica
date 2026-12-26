@@ -1,0 +1,25 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "a #b",
+      "outcome": "accepted",
+      "penalty": 0
+    },
+    {
+      "input": "a #b #c ",
+      "outcome": "accepted",
+      "penalty": 0
+    },
+    {
+      "input": "a #b c",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a #b #c d",
+      "outcome": "rejected"
+    }
+  ]
+}

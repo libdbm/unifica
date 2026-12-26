@@ -1,0 +1,6 @@
+start S;
+S --> X{v: $V} X{v: $V} X{v: $V};
+S --> X{v: $V} X{v: $V};
+X{v: {bar: x}} --> 'a';
+X{v: {foo: x}} --> 'b';
+X{v: {foo: y}} --> 'c';

@@ -1,0 +1,51 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "a b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "Q",
+            "children": [
+              {
+                "text": "a"
+              },
+              {
+                "text": "b"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": "z z",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "P",
+            "children": [
+              {
+                "text": "z"
+              },
+              {
+                "text": "z"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

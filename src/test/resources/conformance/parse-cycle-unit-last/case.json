@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-P3",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "The same cycle as parse-cycle-unit-first with the cyclic production declared last: the tree is the same."
+}

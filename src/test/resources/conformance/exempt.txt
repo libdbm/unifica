@@ -4,3 +4,6 @@ S-F4 Grammar source has no numeric literals; covered by UnificationTests#testNum
 S-L6 Caller-supplied tokens are an API input, not grammar text; covered by GraphTests, LexerTests#testExternalTokens (task 24), ParserTests#testUncategorizedCallerTokens, ParserTests#testCallerTokenText and ParserTests#testCallerGraphPastInput.
 S-T1 A trust policy: grammar code is not isolated, so there is nothing for a case to check; documented in README, Trust and limits.
 S-T2 Caller graphs and limits are API inputs, not grammar text; covered by GraphTests (graph and caller token validation) and OptionsTests (limits and stop reasons).
+S-I1 A case is a single grammar file; covered by ModuleResolverTests#testDiamond (order) and its FileImports and SelectiveImports tests.
+S-I2 A case is a single grammar file; covered by ModuleResolverTests#testDiamond, #testOverlappingImports and #testDeclaredTwice.
+S-I3 A case is a single grammar file; covered by ModuleResolverTests#handles_circular, #testCycleThroughRoot and #testSelfImport.

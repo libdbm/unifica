@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-C11",
+    "S-F5"
+  ],
+  "description": "A nested feature that only the element writes is not a feature of the constituent while nothing binds it, also where the constituent has a variable for the structure around it, and wherever else it has that variable."
+}

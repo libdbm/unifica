@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-F5",
+    "S-C11"
+  ],
+  "description": "A constraint reads a label under all the bindings of the production, so x.f has what Y adds to it, whether X left f open, gave a part of it, or comes after Y."
+}

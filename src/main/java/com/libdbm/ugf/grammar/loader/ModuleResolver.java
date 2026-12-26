@@ -26,6 +26,9 @@ public final class ModuleResolver {
   /** A selective import named a symbol the module does not export. */
   public static final String UNEXPORTED = "import.unexported";
 
+  /** A file imports itself, directly or through other files. */
+  public static final String CYCLE = "import.cycle";
+
   private static final Logger LOGGER = LoggerFactory.getLogger(ModuleResolver.class);
 
   private final Map<String, Cached> cache = new HashMap<>();
@@ -89,15 +92,16 @@ public final class ModuleResolver {
     root.skips().forEach(builder::skip);
     builder.whitespace(root.whitespace());
 
-    // Keep track of processed file paths to avoid circular dependencies and duplicates
-    final var processed = new HashSet<String>();
+    // The files whose imports are being resolved, outermost first, to detect circular imports
+    final var processed = new LinkedHashSet<String>();
 
     final var failure = resolveImports(root, builder, processed, directory, new HashMap<>());
     return failure == null ? Result.success(builder.build()) : Result.failure(failure);
   }
 
   /**
-   * Adds the source's imports and rules to {@code target}. Returns null on success, or the failure.
+   * Adds the source's imports and rules to {@code target}, each rule once, at its first position in
+   * import order (S-I2). Returns null on success, or the failure.
    */
   private ErrorDetails resolveImports(
       final Grammar source,
@@ -105,6 +109,8 @@ public final class ModuleResolver {
       final Set<String> processed,
       final Path directory,
       final Map<String, Stamp> stamps) {
+    // Loaded modules are cached, so a rule that arrives by two paths is the same instance
+    final var added = Collections.newSetFromMap(new IdentityHashMap<GrammarRule, Boolean>());
     // Process each import
     for (final var decl : source.imports()) {
       final var result = load(decl, directory);
@@ -124,12 +130,9 @@ public final class ModuleResolver {
         stamps.putAll(cachedResolution.stamps());
         LOGGER.debug("Reusing cached resolved grammar from: {}", importedPath);
       } else {
-        // Prevent circular dependencies for this resolution path
-        if (processed.contains(importedPath)) {
-          LOGGER.warn("Circular dependency detected for module: {}", importedPath);
-          continue;
+        if (!processed.add(importedPath)) {
+          return cycle(processed, importedPath);
         }
-        processed.add(importedPath);
 
         // Fully resolve the imported grammar first
         final var resolvedBuilder = Grammar.builder();
@@ -161,43 +164,54 @@ public final class ModuleResolver {
       // Add rules based on import type
       if (decl instanceof ImportDeclaration.All all) {
         // Import all exported rules
-        for (final Map.Entry<String, List<GrammarRule>> entry :
-            resolvedImported.rules().entrySet()) {
-          if (resolvedImported.module().isExported(entry.getKey())) {
-            for (final var rule : entry.getValue()) {
-              target.add(rule);
-            }
-          }
-        }
+        add(
+            resolvedImported.declarations().stream()
+                .filter(rule -> resolvedImported.module().isExported(rule.lhs().symbol()))
+                .toList(),
+            target,
+            added);
       } else if (decl instanceof ImportDeclaration.Selective selective) {
         // Import only specified symbols
         for (final var symbol : selective.symbols()) {
-          if (resolvedImported.module().isExported(symbol)) {
-            for (final var rule : resolvedImported.rulesFor(symbol)) {
-              target.add(rule);
-            }
-          } else {
+          if (!resolvedImported.module().isExported(symbol)) {
             return ErrorDetails.of(
                 UNEXPORTED, "Symbol " + symbol + " not exported from module " + selective.path());
           }
         }
+        add(
+            resolvedImported.declarations().stream()
+                .filter(rule -> selective.symbols().contains(rule.lhs().symbol()))
+                .toList(),
+            target,
+            added);
       } else if (decl instanceof ImportDeclaration.File file) {
         // Import all rules from file
-        for (final var rules : resolvedImported.rules().values()) {
-          for (final var rule : rules) {
-            target.add(rule);
-          }
-        }
+        add(resolvedImported.declarations(), target, added);
       }
     }
 
     // Add rules from source grammar
-    for (final var rules : source.rules().values()) {
-      for (final var rule : rules) {
-        target.add(rule);
-      }
-    }
+    add(source.declarations(), target, added);
     return null;
+  }
+
+  /**
+   * Adds the rules that did not arrive by an earlier import. A rule repeated within {@code rules}
+   * was declared more than once, and stays so.
+   */
+  private static void add(
+      final List<GrammarRule> rules, final Grammar.Builder target, final Set<GrammarRule> added) {
+    final var arriving = rules.stream().filter(rule -> !added.contains(rule)).toList();
+    arriving.forEach(target::add);
+    added.addAll(arriving);
+  }
+
+  /** The failure for an import of {@code file}, whose own imports are still being resolved. */
+  private static ErrorDetails cycle(final Set<String> resolving, final String file) {
+    final var files = new ArrayList<>(resolving);
+    final var path = new ArrayList<>(files.subList(files.indexOf(file), files.size()));
+    path.add(file);
+    return ErrorDetails.of(CYCLE, "Circular import: " + String.join(" -> ", path));
   }
 
   private Result<LoadedModule, ErrorDetails> load(
@@ -262,7 +276,7 @@ public final class ModuleResolver {
     for (final var base : bases) {
       for (final var name : names) {
         final var candidate = base.resolve(name);
-        if (Files.exists(candidate)) {
+        if (Files.isRegularFile(candidate)) {
           return candidate.toRealPath();
         }
       }

@@ -14,6 +14,7 @@ import com.libdbm.ugf.grammar.loader.UnificationGrammarParserFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -155,13 +156,21 @@ class CompilerTests {
     }
   }
 
+  /** S-G5: every group has productions of its own, so equal ones do not look like a cycle. */
   @Test
-  void testIdenticalGroupsShareHelper() {
-    final var compiled = compile("start S; S --> ([a-z] A) ([a-z] A) ([a-z] | A)*; A --> 'x';");
+  void testIdenticalGroupsStaySeparate() {
+    final var compiled =
+        compile("start S; S --> ([a-z] A) ([a-z] A) A; S --> ([a-z] A) 'y'; A --> 'x';");
 
-    final var rhs = compiled.productions("S").getFirst().rhs();
-    assertEquals(((Element.Symbol) rhs.get(0)).name(), ((Element.Symbol) rhs.get(1)).name());
-    assertEquals(5, compiled.productions().stream().filter(Production::auxiliary).count());
+    final var productions = compiled.productions("S");
+    final var first = ((Element.Symbol) productions.getFirst().rhs().get(0)).name();
+    final var second = ((Element.Symbol) productions.getFirst().rhs().get(1)).name();
+    final var third = ((Element.Symbol) productions.getLast().rhs().getFirst()).name();
+    assertEquals(3, Set.of(first, second, third).size());
+    assertEquals(List.of(0, 1), compiled.productions(first).getFirst().positions());
+    assertEquals(List.of(2, 3), compiled.productions(second).getFirst().positions());
+    assertEquals(List.of(0, 1), compiled.productions(third).getFirst().positions());
+    assertEquals(List.of(0, 2, 4), productions.getFirst().positions());
   }
 
   @Test
@@ -367,5 +376,18 @@ class CompilerTests {
         compiled.productions().stream()
             .filter(Production::auxiliary)
             .allMatch(production -> production.plan().isEmpty()));
+  }
+
+  /** Repetitions of repetitions compile in time linear in their number. */
+  @Test
+  void testChainedRepetitions() {
+    final var source = new StringBuilder("start X0; ");
+    for (var index = 0; index < 5_000; index++) {
+      source.append("X" + index + " --> X" + (index + 1) + "+; ");
+    }
+    final var grammar = grammar(source.append("X5000 --> 'a';").toString());
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5), () -> Compiler.compile(grammar, STANDARD).orElseThrow());
   }
 }

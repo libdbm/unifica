@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-P3",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "A cycle beside a genuine ambiguity: A derives the input through X and through Y, so the result is ambiguous although the cyclic derivation does not count. Declaration order selects X."
+}

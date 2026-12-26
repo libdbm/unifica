@@ -4,6 +4,7 @@ import com.libdbm.ugf.ErrorDetails;
 import com.libdbm.ugf.Result;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The constraints of a production: required expressions, every one of which must be true (S-C3),
@@ -89,6 +90,12 @@ public record Plan(List<Expression> required, List<Soft> soft) {
 
   private static String display(final Expression expression) {
     return expression instanceof Expression.Call call ? call.name() + "(...)" : "a group";
+  }
+
+  /** True if any expression calls a predicate in {@code names}. */
+  public boolean calls(final Set<String> names) {
+    return required.stream().anyMatch(expression -> expression.calls(names))
+        || soft.stream().anyMatch(group -> group.expression().calls(names));
   }
 
   public boolean isEmpty() {

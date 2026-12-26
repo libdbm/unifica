@@ -1,0 +1,17 @@
+start S;
+S --> 'a' N;
+N --> P{v: $V} where at_position($V);
+P{v: '1'} --> 'pyes';
+P{v: '2'} --> 'pno';
+N --> I{v: $V} where in_state($V);
+I{v: 'DEFAULT'} --> 'iyes';
+I{v: 'OTHER'} --> 'ino';
+N --> D{v: $V} where state_depth($V);
+D{v: '1'} --> 'dyes';
+D{v: '0'} --> 'dno';
+N --> C{v: $V} where state_contains($V);
+C{v: 'DEFAULT'} --> 'cyes';
+C{v: 'OTHER'} --> 'cno';
+N --> O{v: $V} where at_char_position($V);
+O{v: '2'} --> 'oyes';
+O{v: '3'} --> 'ono';

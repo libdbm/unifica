@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-G4",
+    "S-P3",
+    "S-P9"
+  ],
+  "description": "An element that can be the repetition itself. S+ expands into N --> S N | S, and no constituent contains itself, N included. The first S is not all of its N, so it can be S+ again, which S-P3 prefers. The second S is all of the last N, so it cannot."
+}

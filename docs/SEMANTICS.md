@@ -1,6 +1,6 @@
 # Unifica Semantics
 
-Version: 2.0.0 draft (2026-10-05)
+Version: 3.0.0 (2026-12-24)
 
 This document is normative for every Unifica implementation (Java and Dart). Each rule has a stable ID. Implementations
 are checked against the conformance corpus in `src/test/resources/conformance/`, whose expected results are written from
@@ -26,10 +26,23 @@ whatever its case. In a predicate argument, a bare identifier names a label or a
 - **S-G4.** Parenthesised groups may hold a sequence of elements, and alternation options may be sequences or empty. A
   top-level `|` separates alternatives that each become their own production, and an empty alternative is an empty
   production. Repetition (`?`, `*`, `+`), groups and alternation mean exactly the same as their expansion into
-  productions, including the variables they share with the enclosing production (S-F5).
+  productions, including the variables they share with the enclosing production (S-F5). Variables that a group links
+  stay linked outside it, as if its elements stood in the enclosing production. `X+` expands into `N --> X N | X`, and
+  `X*` into `N --> X N` and an empty production. An implementation may use another form that selects the same trees,
+  such as `N --> N X` when `X` cannot be empty, cannot derive `N` alone, and shares no variables.
 - **S-G5.** The productions that groups, alternation and repetition expand into (S-G4) are auxiliary. Their symbols
-  are distinct from every symbol the grammar defines and never appear in a tree (S-P8). Whether equal groups share
-  auxiliary productions does not change any result.
+  are distinct from every symbol the grammar defines and never appear in a tree (S-P8). Every group has auxiliary
+  productions of its own, even where groups are written alike, so S-P9 never takes one group for another.
+
+## Imports
+
+- **S-I1.** A grammar consists of the productions its imports provide, in the order the imports are declared, followed
+  by its own. An imported file's own imports are resolved first, by the same rule. This order is the declaration order
+  that S-P3 uses. An import that names symbols provides their productions in the order of the imported file. Skip
+  declarations are imported too.
+- **S-I2.** A production declared in a file enters a grammar at most once, at its first position in that order, however
+  many imports lead to it. Productions declared separately are distinct even when they are equal.
+- **S-I3.** A file that imports itself, directly or through other files, is an error.
 
 ## Lexical analysis
 
@@ -119,9 +132,12 @@ whatever its case. In a predicate argument, a bare identifier names a label or a
 - **S-C10.** Penalties are non-negative 64-bit integers. If a sum would overflow, the parse ends with the `limit`
   outcome (S-P5).
 - **S-C11.** A predicate argument resolves to a value: a variable to its binding, a feature path to the value it names
-  through labelled constituents and structures, anything else to itself. An unbound variable, or a path that leads
-  nowhere, resolves to nothing. `is_bound(v)` is true when `v` resolves to a value that is not a variable. A constant
-  or a structure is bound, even a structure that contains variables.
+  through labelled constituents and structures, anything else to itself. The features of a labelled constituent are
+  read as unified with those written on its element, under all the bindings of the production (S-F5), so what a later
+  element adds is included and the order of the elements does not matter. A feature that only the element has is left
+  out while its value is an unbound variable. An unbound variable is equal to nothing, itself included. An unbound
+  variable, or a path that leads nowhere, resolves to nothing. `is_bound(v)` is true when `v` resolves to a value that
+  is not a variable. A constant or a structure is bound, even a structure that contains variables.
 
 ## Features and unification
 
@@ -133,14 +149,16 @@ whatever its case. In a predicate argument, a bare identifier names a label or a
 - **S-F4.** Numeric values are equal when they denote the same mathematical value: the integer `1` and the floating
   value `1.0` are equal. Integral values are compared exactly. Integral and floating values are compared by converting
   the integral value to an exact decimal, never by narrowing it to a double.
-- **S-F5.** Each use of a production has its own variables. The features written on a right-hand-side element must unify
-  with the features of the constituent or token that fills it, and the resulting bindings hold for the rest of that use
-  of the production. A completed constituent's features are its left-hand features with those bindings substituted; its
-  remaining variables are renamed apart from every other constituent's. Features written on right-hand-side elements are
-  never copied into the parent: a parent sees a child's features only through shared variables. `{TOKEN}` is such an
-  element: features written on it (`{TOKEN}{cat: noun, lemma: $L}`) unify with the features of the token that fills
-  it, and a token whose features do not unify does not fill it. A feature the token lacks unifies with anything and
-  leaves its variable unbound.
+- **S-F5.** Each use of a production has its own variables. The features written on a right-hand-side element must
+  unify with the features of the constituent or token that fills it, and the resulting bindings hold for the rest of
+  that use of the production. A variable that unifies with several structures is bound to all of them merged, so the
+  order of its uses does not matter. Merging two constituent bindings keeps their text if it is the same; any other
+  merge has no text. A completed constituent's features are its left-hand features with those bindings substituted;
+  its remaining variables are renamed apart from every other constituent's, and separately for each element that the
+  constituent fills. Features written on right-hand-side elements are never copied into the parent: a parent sees a
+  child's features only through shared variables. `{TOKEN}` is such an element: features written on it (`{TOKEN}{cat:
+  noun, lemma: $L}`) unify with the features of the token that fills it, and a token whose features do not unify does
+  not fill it. A feature the token lacks unifies with anything and leaves its variable unbound.
 
 ## Parsing and selection
 
@@ -148,17 +166,19 @@ whatever its case. In a predicate argument, a bare identifier names a label or a
   through the token graph from the initial node to a final node (end offset, any state stack).
 - **S-P2.** A parse returns exactly one tree: the one with the lowest total penalty. Total penalty is the sum of edge
   costs, production costs, and soft-group weights along the derivation.
-- **S-P3.** Ties are broken deterministically. Compare the two trees' productions in pre-order, and prefer the one whose
-  first differing production appears earlier in declaration order. If the productions are identical, prefer the tree
-  whose first differing constituent span ends earlier. If those are identical too, compare the tokens in pre-order and
-  prefer the tree whose first differing token has the category earlier in code point order (a token with no category
-  first), then the state stack it leads to earlier, comparing states from the bottom in code point order with a proper
-  prefix first. If the tokens still tie, prefer the one from the lexical production declared earlier, or for caller
-  tokens the one earlier in the caller's alternatives; an implementation warns when only this last rule chose the tree.
-  Node and edge identifiers never break a tie (S-L1).
+- **S-P3.** Ties are broken deterministically. Compare the two trees' productions in pre-order, and prefer the one
+  whose first differing production appears earlier in declaration order. If the productions are identical, prefer the
+  tree whose first differing constituent span ends earlier. If those are identical too, compare the tokens in
+  pre-order and prefer the tree whose first differing token has the category earlier in code point order (a token with
+  no category first), then the state stack it leads to earlier, comparing states from the bottom in code point order
+  with a proper prefix first. If the tokens still tie, compare the children in pre-order by the element of the
+  production that each fills, and prefer the tree whose first differing child fills the element written earlier. If
+  those are the same too, prefer the one from the lexical production declared earlier, or for caller tokens the one
+  earlier in the caller's alternatives; an implementation warns when only this last rule chose the tree. Node and edge
+  identifiers never break a tie (S-L1).
 - **S-P4.** `ambiguous` is true when more than one distinct derivation reaches the lowest penalty.
-- **S-P5.** A parse ends with one of four outcomes: `accepted`, `rejected`, `limit` (a configured resource limit or
-  penalty overflow), or `cancelled`. Only `accepted` carries a tree.
+- **S-P5.** A parse ends with one of four outcomes: `accepted`, `rejected`, `limit` (a configured resource limit,
+  penalty overflow, or a text too long to represent), or `cancelled`. Only `accepted` carries a tree.
 - **S-P6.** Production order does not change acceptance or the minimum penalty. It only affects tie-breaking (S-P3).
 - **S-P7.** A production may declare a non-negative cost, written `@N` at the end of the production (after any
   constraints and transition), which is added to the penalty whenever the production is used.
@@ -169,8 +189,13 @@ whatever its case. In a predicate argument, a bare identifier names a label or a
   into the parent in order.
 - **S-P9.** Cycles. Two uses of a production are equivalent when they have the same production, span and progress, and
   their bindings and the labels their constraints read are equal up to renaming of the variables renamed apart under
-  S-F5. A derivation never contains a constituent equivalent to itself, so a cycle of empty or unit productions adds no
-  derivation and parsing terminates. S-P2 to S-P4 apply to the remaining derivations.
+  S-F5. While elements remain to be filled, they must also share the same structures through variables. Without the
+  input text (S-L6), their texts must be equal too if a constraint can read them. If a caller graph has edges from one
+  node with different starts, the starts of the two uses must be equal too. A derivation never contains a constituent
+  equivalent to itself, so a cycle of empty or unit productions adds no derivation and parsing terminates. S-P2 to
+  S-P4 apply to the remaining derivations. The work to compare the derivations of one cycle can be exponential in its
+  size. Past a fixed amount of work, an implementation may select another derivation with the lowest penalty than S-P3
+  does, and may miss an ambiguity.
 
 ## Generation
 

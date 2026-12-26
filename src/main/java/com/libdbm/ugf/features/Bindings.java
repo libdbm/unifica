@@ -7,6 +7,9 @@ import java.util.Map;
  * An immutable set of variable bindings produced by unification. Operations that add a binding
  * return a new instance.
  *
+ * <p>The value bound to a variable can be another variable, or contain some, even if those are
+ * bound. {@link Unifier#substitute} gives the full value.
+ *
  * @param values variable name to bound value
  */
 public record Bindings(Map<String, Value> values) {
@@ -18,7 +21,10 @@ public record Bindings(Map<String, Value> values) {
     values = Map.copyOf(values);
   }
 
-  /** Returns the value bound to {@code name}, or {@code null} if it is unbound. */
+  /**
+   * Returns the value bound to {@code name}, or {@code null} if it is unbound. It can be another
+   * variable that is bound in turn; see {@link Unifier#substitute}.
+   */
   public Value get(final String name) {
     return values.get(name);
   }

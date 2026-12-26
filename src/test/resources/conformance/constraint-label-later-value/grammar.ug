@@ -1,0 +1,9 @@
+start S;
+S --> X{f: $A}:x Y{f: $A} where equals(x.f.k, 'y');
+S --> Y{f: $A} Z{f: $A}:x where equals(x.f.k, 'y');
+X{f: $V} --> 'open';
+X{f: {a: p}} --> 'part';
+X{f: {k: z}} --> 'other';
+Z{f: {a: p}} --> 'last';
+Y{f: {k: y}} --> 'yes';
+Y{f: {k: n}} --> 'no';

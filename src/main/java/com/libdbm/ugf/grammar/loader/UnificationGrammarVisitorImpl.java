@@ -6,6 +6,7 @@ import com.libdbm.ugf.constraints.Expression;
 import com.libdbm.ugf.features.*;
 import com.libdbm.ugf.grammar.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -13,17 +14,12 @@ import java.util.Set;
 public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseVisitor<Object> {
 
   private final Grammar.Builder builder = Grammar.builder();
-  private final List<String> errors = new ArrayList<>();
   private String moduleName = "anonymous";
   private Set<String> exports = null; // null means no export statement seen yet
 
   public static Grammar build(final UnificationGrammarParser.GrammarFileContext context) {
     final var visitor = new UnificationGrammarVisitorImpl();
     visitor.visit(context);
-
-    if (!visitor.errors.isEmpty()) {
-      throw new RuntimeException("Grammar errors: " + String.join(", ", visitor.errors));
-    }
 
     return visitor.builder.build();
   }
@@ -39,8 +35,8 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
   }
 
   /**
-   * Resolves backslash escapes: n, t, r, u plus four hex digits; any other escaped character stands
-   * for itself.
+   * Resolves backslash escapes: n, t, r, f, u plus four hex digits; any other escaped character
+   * stands for itself.
    */
   private static String unescape(final String text) {
     if (text.indexOf('\\') < 0) {
@@ -58,6 +54,7 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
         case 'n' -> builder.append('\n');
         case 't' -> builder.append('\t');
         case 'r' -> builder.append('\r');
+        case 'f' -> builder.append('\f');
         case 'u' -> {
           builder.append((char) Integer.parseInt(text.substring(i + 1, i + 5), 16));
           i += 4;
@@ -186,11 +183,18 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
         context.stateTransition() != null ? parseStateTransition(context.stateTransition()) : null;
 
     // Each top-level alternative is its own production, sharing constraints, transition and cost.
-    for (final var alternative : context.lexicalRhs()) {
-      final var rhs = buildLexicalRHS(alternative);
+    final var alternatives = context.lexicalRhs().stream().map(this::buildLexicalRHS).toList();
+    for (final var rhs : alternatives) {
       final var kind = GrammarRule.classify(rhs, transition != null);
       builder.add(
-          new GrammarRule(lhs, rhs, constraints, kind, cost(context.costClause()), transition));
+          new GrammarRule(
+              lhs,
+              rhs,
+              constraints,
+              kind,
+              cost(context.costClause()),
+              transition,
+              others(lhs, rhs, alternatives, constraints)));
     }
     return null;
   }
@@ -211,12 +215,34 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
 
     // Each top-level alternative is its own production, sharing constraints and cost. An
     // alternative without nonterminals is classified by S-G1 like any other production.
-    for (final var alternative : context.rhs()) {
-      final var rhs = buildRHS(alternative);
+    final var alternatives = context.rhs().stream().map(this::buildRHS).toList();
+    for (final var rhs : alternatives) {
       final var kind = GrammarRule.classify(rhs, false);
-      builder.add(new GrammarRule(lhs, rhs, constraints, kind, cost(context.costClause())));
+      builder.add(
+          new GrammarRule(
+              lhs,
+              rhs,
+              constraints,
+              kind,
+              cost(context.costClause()),
+              null,
+              others(lhs, rhs, alternatives, constraints)));
     }
     return null;
+  }
+
+  /** The names that only the other alternatives define, for the constraints that all share. */
+  private static Set<String> others(
+      final GrammarRule.LHS lhs,
+      final List<RuleElement> rhs,
+      final List<List<RuleElement>> alternatives,
+      final List<Expression> constraints) {
+    final var names = new HashSet<String>();
+    if (!constraints.isEmpty()) {
+      alternatives.forEach(other -> names.addAll(GrammarRule.defined(lhs, other)));
+      names.removeAll(GrammarRule.defined(lhs, rhs));
+    }
+    return names;
   }
 
   private List<RuleElement> buildRHS(final UnificationGrammarParser.RhsContext context) {
@@ -249,7 +275,7 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
     } else if (context.lexicalGroup() != null) {
       element = buildLexicalGroup(context.lexicalGroup());
     } else {
-      throw new RuntimeException("Unknown lexical element type");
+      throw new IllegalStateException("Unknown lexical element type");
     }
 
     // Apply quantifier if present
@@ -290,7 +316,7 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
       return buildTokenMatch(context.tokenMatch());
     }
 
-    throw new RuntimeException("Unknown base lexical element");
+    throw new IllegalStateException("Unknown base lexical element");
   }
 
   private RuleElement buildLexicalGroup(
@@ -314,7 +340,7 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
     } else if (context.group() != null) {
       element = buildGroup(context.group());
     } else {
-      throw new RuntimeException("Unknown element type");
+      throw new IllegalStateException("Unknown element type");
     }
 
     // Apply quantifier if present
@@ -356,19 +382,13 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
       return buildTokenMatch(context.tokenMatch());
     }
 
-    throw new RuntimeException("Unknown base element");
+    throw new IllegalStateException("Unknown base element");
   }
 
   private RuleElement buildStateAnnotation(
       final UnificationGrammarParser.StateAnnotationContext context) {
     final var state = context.IDENTIFIER().getText();
     return new RuleElement.StateAnnotation(state);
-  }
-
-  private RuleElement buildStateTransitionElement(
-      final UnificationGrammarParser.StateTransitionContext context) {
-    final var transition = parseStateTransition(context);
-    return new RuleElement.StateAnnotation(transition);
   }
 
   private String parseStateTransition(
@@ -464,7 +484,7 @@ public final class UnificationGrammarVisitorImpl extends UnificationGrammarBaseV
       case "*" -> new RuleElement.Repetition(element, RuleElement.Quantifier.ZERO_OR_MORE);
       case "+" -> new RuleElement.Repetition(element, RuleElement.Quantifier.ONE_OR_MORE);
       case "?" -> new RuleElement.Repetition(element, RuleElement.Quantifier.OPTIONAL);
-      default -> throw new RuntimeException("Unknown quantifier: " + q);
+      default -> throw new IllegalStateException("Unknown quantifier: " + q);
     };
   }
 

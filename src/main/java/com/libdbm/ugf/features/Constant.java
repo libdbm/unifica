@@ -10,11 +10,6 @@ public sealed interface Constant extends Value
     permits StringConstant, NumericConstant, BooleanConstant {
 
   @Override
-  default boolean isVariable() {
-    return false;
-  }
-
-  @Override
   default boolean isAtomic() {
     return true;
   }

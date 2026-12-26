@@ -555,12 +555,12 @@ final class GrammarLinterTests {
   // ========== State Validation Tests ==========
 
   @Test
-  void test_nonterminal_name_is_implicitly_bound() {
+  void test_nonterminal_name_is_not_bound() {
     final Grammar grammar =
         Grammar.builder()
             .start("S")
             // S -> NP VP
-            // Constraint: NP.num = VP.num (using nonterminal names directly)
+            // Constraint: NP.num = VP.num (names a nonterminal, which only a label binds)
             .add(
                 new GrammarRule(
                     new GrammarRule.LHS("S"),
@@ -585,7 +585,7 @@ final class GrammarLinterTests {
     final var linter = new GrammarLinter();
     final var report = linter.lint(grammar);
 
-    assertFalse(report.hasErrors());
+    assertTrue(report.hasErrors());
   }
 
   @Test
@@ -1009,5 +1009,67 @@ final class GrammarLinterTests {
                 List.of(
                     new RuleElement.Terminal("end", null), new RuleElement.Terminal("if", null)))
             .kind());
+  }
+
+  /** A feature path reads a label too. */
+  @Test
+  void testUnboundPath() {
+    final var linter = new GrammarLinter();
+    final var bound = "start S; S --> N:n where equals(n.num, 'sg'); N{num: sg} --> 'dog';";
+
+    assertTrue(linter.lint(parse(bound)).issues().isEmpty());
+    assertTrue(linter.lint(parse(bound.replace("equals(n.", "equals(typo."))).hasErrors());
+  }
+
+  /** Alternatives share their constraints, so one that defines a label binds it for all. */
+  @Test
+  void testLabelOfOtherAlternative() {
+    final var linter = new GrammarLinter();
+    final var bound =
+        "start S; S --> N:n 'q' | V:v 'q' where equals(n.num, 'sg') | equals(v.num, 'sg');"
+            + " N{num: sg} --> 'a'; V{num: sg} --> 'b';";
+
+    assertFalse(linter.lint(parse(bound)).hasErrors());
+    assertTrue(linter.lint(parse(bound.replace("equals(v.", "equals(typo."))).hasErrors());
+    final var separate =
+        "start S; S --> N:n 'q'; S --> N 'r' where equals(n.num, 'sg'); N --> 'a';";
+    assertTrue(linter.lint(parse(separate)).hasErrors());
+  }
+
+  /** The cost idiom is reported in any top-level conjunct, not only when it stands alone. */
+  @Test
+  void testCostIdiomInConjunction() {
+    final var issues =
+        issues(
+            new GrammarLinter(),
+            "start S; S --> N:n where not_empty(n), bogus(n):2; N --> 'dog';",
+            "Soft group that never holds");
+
+    assertEquals(1, issues.size());
+  }
+
+  private static Grammar parse(final String source) {
+    return UnificationGrammarParserFactory.unvalidated(source).orElseThrow();
+  }
+
+  /** Rules built separately are checked separately, whatever objects they share. */
+  @Test
+  void testSharedConstraint() {
+    final var labelled = parse("start S; S --> 'a':w 'b' where not_empty(w);").rules().get("S");
+    final var plain = parse("start S; S --> 'a' 'b';").rules().get("S").getFirst();
+    final var constraints = labelled.getFirst().constraints();
+    final var grammar =
+        Grammar.builder()
+            .start("S")
+            .add(new GrammarRule("S", labelled.getFirst().rhs(), constraints))
+            .add(new GrammarRule("S", plain.rhs(), constraints))
+            .build();
+
+    final var unbound =
+        new GrammarLinter()
+            .lint(grammar).issues().stream()
+                .filter(issue -> issue.title().equals("Unbound label in constraint"))
+                .toList();
+    assertEquals(1, unbound.size());
   }
 }

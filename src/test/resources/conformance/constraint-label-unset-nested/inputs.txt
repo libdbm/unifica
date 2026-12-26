@@ -1,0 +1,5 @@
+open v
+not v
+twin t
+own o
+later v w

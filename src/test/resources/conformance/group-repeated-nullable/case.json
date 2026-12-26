@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-G4",
+    "S-P3",
+    "S-P9"
+  ],
+  "description": "Repetition of an element that can be empty expands to N --> A N | A. Over one span the first production may hold an empty A and the second one, which are different productions, but not itself (S-P9). So an empty A can stand before the last element or after it, and A --> E, declared first, puts it before."
+}

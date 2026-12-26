@@ -448,4 +448,72 @@ class GrammarGeneratorTests {
       assertTrue(generated > 100, "generated " + generated);
     }
   }
+
+  /** A constraint sees what later elements add to a label, as it does when parsing (S-C11). */
+  @Test
+  void testLabelLaterValue() {
+    final var grammar =
+        UnificationGrammarParserFactory.parse(
+                "start S; S --> X{f: $A}:x Y{f: $A} where equals(x.f, 'y');"
+                    + " X{f: $V} --> 'a'; Y{f: y} --> 'b';")
+            .orElseThrow();
+    final var generator = GrammarGenerator.builder(grammar).build().orElseThrow();
+
+    assertEquals(List.of("a b"), generator.generate("S", Structure.EMPTY, 1).orElseThrow());
+  }
+
+  /** A production's constraints do not see what its parent supplies, as when parsing (S-F5). */
+  @Test
+  void testParentValues() {
+    for (final var constraint : List.of("!is_bound(w.f)", "!is_bound($V)")) {
+      final var grammar =
+          UnificationGrammarParserFactory.parse(
+                  "start S; S --> X{f: y}; X{f: $V} --> W{f: $V}:w where "
+                      + constraint
+                      + "; W --> 'w';")
+              .orElseThrow();
+      final var generator = GrammarGenerator.builder(grammar).build().orElseThrow();
+
+      assertEquals(List.of("w"), generator.generate("S", Structure.EMPTY, 1).orElseThrow());
+    }
+  }
+
+  /** A feature that only the element writes is not one of the constituent (S-C11). */
+  @Test
+  void testUnsetFeature() {
+    final var grammar =
+        UnificationGrammarParserFactory.parse(
+                "start S; S --> X{num: $N}:x Z where !has_feature(x, 'num'); X --> 'a'; Z --> ;")
+            .orElseThrow();
+    final var generator = GrammarGenerator.builder(grammar).build().orElseThrow();
+
+    assertEquals(List.of("a"), generator.generate("S", Structure.EMPTY, 1).orElseThrow());
+  }
+
+  /** Later elements see a completed child's features, not the variables it shares (S-F5). */
+  @Test
+  void testCompletedChild() {
+    final var grammar =
+        UnificationGrammarParserFactory.parse(
+                "start S; S --> C{a: $A, b: $B} D{a: $A, b: $B};"
+                    + " C{a: $X, b: $X} --> F{x: $X}; F{x: {seed: k}} --> 'c';"
+                    + " D{a: {f: one}, b: {f: two}} --> 'd';")
+            .orElseThrow();
+    final var generator = GrammarGenerator.builder(grammar).build().orElseThrow();
+
+    assertEquals(List.of("c d"), generator.generate("S", Structure.EMPTY, 1).orElseThrow());
+  }
+
+  /** A variable in two places of a child does not link what the parent has there (S-F5). */
+  @Test
+  void testRepeatedVariable() {
+    final var grammar =
+        UnificationGrammarParserFactory.parse(
+                "start S; S --> G{a: {f: $Q}, b: $Q}; G{a: $X, b: $X} --> H{x: $X};"
+                    + " H{x: {g: q}} --> 'e';")
+            .orElseThrow();
+    final var generator = GrammarGenerator.builder(grammar).build().orElseThrow();
+
+    assertEquals(List.of("e"), generator.generate("S", Structure.EMPTY, 1).orElseThrow());
+  }
 }

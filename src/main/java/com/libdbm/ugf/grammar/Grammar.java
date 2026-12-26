@@ -22,6 +22,8 @@ import java.util.*;
  * @param skips lexical categories discarded between tokens ({@code skip A, B;}, S-L4)
  * @param whitespace the pattern skipped between tokens ({@code whitespace ...;}, S-L4): {@code
  *     null} for the default {@code \s+}, empty for none
+ * @param declarations every rule in declaration order (S-I1), which {@code rules} keeps only within
+ *     each symbol
  */
 public record Grammar(
     Map<String, List<GrammarRule>> rules,
@@ -29,7 +31,8 @@ public record Grammar(
     ModuleInfo module,
     String start,
     Set<String> skips,
-    String whitespace) {
+    String whitespace,
+    List<GrammarRule> declarations) {
 
   /**
    * Compact canonical constructor for defensive copying. Copies each production list and keeps
@@ -38,10 +41,42 @@ public record Grammar(
   public Grammar {
     final var copied = new LinkedHashMap<String, List<GrammarRule>>();
     rules.forEach((symbol, productions) -> copied.put(symbol, List.copyOf(productions)));
-    rules = Collections.unmodifiableMap(copied);
+    rules = Collections.unmodifiableMap(new LinkedHashMap<>(copied));
     imports = List.copyOf(imports);
     module = module == null ? ModuleInfo.anonymous() : module;
     skips = Set.copyOf(skips);
+    declarations = List.copyOf(declarations);
+    copied.values().removeIf(List::isEmpty);
+    if (!copied.equals(index(declarations))) {
+      throw new IllegalArgumentException("the declarations are not the rules of the grammar");
+    }
+  }
+
+  /** A grammar whose declaration order is that of {@code rules}, symbol by symbol. */
+  public Grammar(
+      final Map<String, List<GrammarRule>> rules,
+      final List<ImportDeclaration> imports,
+      final ModuleInfo module,
+      final String start,
+      final Set<String> skips,
+      final String whitespace) {
+    this(
+        rules,
+        imports,
+        module,
+        start,
+        skips,
+        whitespace,
+        rules.values().stream().flatMap(List::stream).toList());
+  }
+
+  /** The rules of each symbol, with symbols in the order of their first rules. */
+  private static Map<String, List<GrammarRule>> index(final List<GrammarRule> declarations) {
+    final var rules = new LinkedHashMap<String, List<GrammarRule>>();
+    for (final var rule : declarations) {
+      rules.computeIfAbsent(rule.lhs().symbol(), symbol -> new ArrayList<>()).add(rule);
+    }
+    return rules;
   }
 
   /** A grammar that skips nothing but the default whitespace. */
@@ -86,7 +121,7 @@ public record Grammar(
    */
   public static final class Builder {
 
-    private final Map<String, List<GrammarRule>> rules = new LinkedHashMap<>();
+    private final List<GrammarRule> declarations = new ArrayList<>();
     private final List<ImportDeclaration> imports = new ArrayList<>();
     private final Set<String> skips = new LinkedHashSet<>();
     private ModuleInfo module = ModuleInfo.anonymous();
@@ -98,11 +133,7 @@ public record Grammar(
      */
     public static Builder from(final Grammar g) {
       final var builder = new Builder();
-      for (final var entry : g.rules().entrySet()) {
-        for (final var rule : entry.getValue()) {
-          builder.add(rule);
-        }
-      }
+      g.declarations().forEach(builder::add);
       for (final var imp : g.imports()) {
         builder.addImport(imp);
       }
@@ -117,7 +148,7 @@ public record Grammar(
 
     /** Add a grammar rule. */
     public Builder add(final GrammarRule rule) {
-      rules.computeIfAbsent(rule.lhs().symbol(), k -> new ArrayList<>()).add(rule);
+      declarations.add(rule);
       return this;
     }
 
@@ -156,8 +187,9 @@ public record Grammar(
       final var effective =
           start != null
               ? start
-              : (!rules.isEmpty() ? rules.keySet().iterator().next() : "document");
-      return new Grammar(rules, imports, module, effective, skips, whitespace);
+              : (!declarations.isEmpty() ? declarations.getFirst().lhs().symbol() : "document");
+      return new Grammar(
+          index(declarations), imports, module, effective, skips, whitespace, declarations);
     }
 
     /**

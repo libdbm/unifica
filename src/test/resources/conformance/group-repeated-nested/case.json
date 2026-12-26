@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-G5",
+    "S-P4",
+    "S-P9"
+  ],
+  "description": "The repetitions in T and S are written alike and are separate. T holds S --> S+ around the token or S --> 'a' Z directly, so the input is ambiguous, and S --> S+, declared first, is selected. A label on either repetition changes nothing else."
+}

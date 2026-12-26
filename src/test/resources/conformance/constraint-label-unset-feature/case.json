@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-C9",
+    "S-C11",
+    "S-F5"
+  ],
+  "description": "A feature that only the element writes is not a feature of the constituent while its variable is unbound. A feature the constituent has is there, bound or not, and an unbound variable equals nothing."
+}

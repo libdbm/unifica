@@ -31,14 +31,14 @@ in [MIGRATION.md](MIGRATION.md).
 <dependency>
     <groupId>com.libdbm</groupId>
     <artifactId>unifica</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'com.libdbm:unifica:2.0.0'
+implementation 'com.libdbm:unifica:3.0.0'
 ```
 
 ## Quick start
@@ -84,7 +84,7 @@ undefined symbols fail here, before any input is parsed.
 | `skip A, B;` | Discard tokens of lexical categories `A` and `B` between other tokens (comments, for example). |
 | `whitespace [ \t]+;` | What counts as whitespace between tokens. The default is `\s+`. `whitespace none;` disables it. |
 | `module a.b;` | Name this grammar as a module. |
-| `import a.b;`, `import a.b {X, Y};`, `import a.b.*;`, `import "file.ug";` | Import productions from another grammar. |
+| `import a.b;`, `import a.b {X, Y};`, `import a.b.*;`, `import "file.ug";` | Import productions from another grammar. A circular import is an error. |
 | `export X, Y;`, `export *;` | Symbols other grammars may import. |
 
 Comments start with `#` and run to the end of the line.
@@ -99,7 +99,8 @@ A --> 'if' Expr 'then';    # quoted literals
 Id --> [a-z_][a-z0-9_]*;   # a regular expression, written without delimiters
 ```
 
-Literals use single or double quotes, with backslash escapes. Regular expressions are written inline in a portable
+Literals use single or double quotes, with the escapes `\n`, `\t`, `\r`, `\f` and `\uHHHH`; any other escaped
+character stands for itself. Regular expressions are written inline in a portable
 subset that every Unifica implementation reads the same way ([S-L7](docs/SEMANTICS.md)): character classes, `\p{..}`
 Unicode categories, `(?:...)` groups, lookahead and lookbehind, `.`, `^` and `$`, greedy and lazy quantifiers
 including `{n,m}`, and a leading `(?s)` in a `matches` pattern. Backreferences, named groups, possessive quantifiers,
@@ -253,7 +254,7 @@ A parse ends with one of four outcomes:
 |---|---|
 | `ACCEPTED` | A derivation covers the input. `tree()`, `penalty()` and `ambiguous()` describe the best one. |
 | `REJECTED` | No derivation covers the input. With diagnostics enabled, `diagnostics()` lists the furthest position reached, what was expected there, and the constraints that failed. |
-| `LIMIT` | A limit in `Limits` was reached, a penalty overflowed 64 bits, or the input could not be lexed. `stop()` names the resource, the amount used and the limit. |
+| `LIMIT` | A limit in `Limits` was reached, a penalty overflowed 64 bits, a text was too long for a string, or the input could not be lexed. `stop()` names the resource, the amount used and the limit. |
 | `CANCELLED` | The parsing thread was interrupted; `stop()` says so. |
 
 In the tree, a syntactic constituent is a `ParseTree.Node` with its symbol, label, features and children. A token of
@@ -271,13 +272,15 @@ Input text and caller token graphs are untrusted. A caller's `Graph` is validate
 edges, non-negative costs), `TokenSource.linear` refuses overlapping or misordered tokens, and every parse runs within
 its `Limits`.
 
-`Limits` bounds every stage of a parse: token graph nodes and lexical state depth while lexing, chart states
-(including replacements), agenda entries and packed derivations while parsing, the size of the selected tree, the
-diagnostic records kept, and the total time. Default options use `Limits.DEFAULT`, which leaves wide headroom over every
-sample grammar in this repository (ten million chart states, one million graph nodes, one minute); a parse that reaches
-a limit ends with `LIMIT` and a `stop()` that names it. Adjust one limit with, for example,
-`Limits.DEFAULT.states(100_000)`, or opt out with `Limits.NONE`, where zero means unlimited. `result.statistics()`
-reports the graph size, chart states, unifications and predicate calls of the parse.
+`Limits` bounds every stage of a parse: token graph nodes and lexical state depth while lexing, chart states (including
+replacements), agenda entries and packed derivations while parsing, the size of the selected tree, the diagnostic
+records kept, and the total time. Default options use `Limits.DEFAULT`, which leaves wide headroom over every sample
+grammar in this repository (ten million chart states, one million graph nodes, one minute); a parse that reaches a limit
+ends with `LIMIT` and a `stop()` that names it. Adjust one limit with, for example, `Limits.DEFAULT.states(100_000)`, or
+opt out with `Limits.NONE`, where zero means unlimited. `Limits.positions` bounds the memory, in bytes and 256 MB by
+default, that `at_start` and `at_position` need in syntactic productions. Only very large graphs whose paths differ in
+their number of tokens reach it. `result.statistics()` reports the graph size, chart states, unifications and predicate
+calls of the parse.
 
 A `Compiled` grammar and a `Parser` are immutable and can be shared between threads. Each `parse` call works on its
 own state, but the callbacks in its `Options` and `Predicates` are shared: custom predicates, the `TokenEnhancer` and

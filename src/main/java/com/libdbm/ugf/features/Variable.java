@@ -21,11 +21,6 @@ public record Variable(String name) implements Value {
   }
 
   @Override
-  public boolean isVariable() {
-    return true;
-  }
-
-  @Override
   public boolean isAtomic() {
     return false;
   }

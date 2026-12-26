@@ -4,6 +4,7 @@ import com.libdbm.ugf.features.Structure;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.regex.Pattern;
 
 /**
  * A {@link TerminalGenerator} that uses a {@link Vocabulary} to produce meaningful text.
@@ -38,6 +39,8 @@ import java.util.Random;
  * }</pre>
  */
 public final class VocabularyGenerator implements TerminalGenerator {
+
+  private static final Pattern SPECIAL = Pattern.compile("[\\[\\]+*?|(){}\\\\^$.]");
 
   private final Vocabulary vocabulary;
   private final Random random;
@@ -75,8 +78,9 @@ public final class VocabularyGenerator implements TerminalGenerator {
 
   /** Check if symbol looks like a regex pattern. */
   private boolean isRegex(final String symbol) {
-    // If it contains special regex chars, it's a pattern
-    return symbol.matches(".*[\\[\\]\\+\\*\\?\\|\\(\\)\\{\\}\\\\^$.].*");
+    // If it contains special regex chars, it's a pattern. One character alone is a literal: as a
+    // pattern, only "." is valid, and that matches itself.
+    return symbol.length() > 1 && SPECIAL.matcher(symbol).find();
   }
 
   /** Pick a random element from a list. */

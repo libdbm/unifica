@@ -1,5 +1,7 @@
 package com.libdbm.ugf.features;
 
+import java.util.Objects;
+
 /**
  * Represents a binding that combines both text content and feature structure. Used to bind labeled
  * constituents in constraint evaluation, allowing predicates to access either the text
@@ -14,6 +16,11 @@ package com.libdbm.ugf.features;
  */
 public record Binding(String text, Structure features) implements Value {
 
+  public Binding {
+    Objects.requireNonNull(text, "text must not be null");
+    Objects.requireNonNull(features, "features must not be null");
+  }
+
   /** Creates a binding with text only (empty features). */
   public static Binding of(final String text) {
     return new Binding(text, Structure.EMPTY);
@@ -22,11 +29,6 @@ public record Binding(String text, Structure features) implements Value {
   /** Creates a binding with text and features. */
   public static Binding of(final String text, final Structure features) {
     return new Binding(text, features != null ? features : Structure.EMPTY);
-  }
-
-  @Override
-  public boolean isVariable() {
-    return false;
   }
 
   @Override

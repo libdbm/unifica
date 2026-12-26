@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-P3",
+    "S-G4"
+  ],
+  "description": "The options of a repeated group differ only in labels. The trees agree in productions, spans and tokens, so the element written earlier in the production decides."
+}

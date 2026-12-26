@@ -1,0 +1,12 @@
+{
+  "rules": [
+    "S-F5",
+    "S-N1"
+  ],
+  "description": "A constituent that uses one variable for two features does not link what its parent has there, in parsing and in generation.",
+  "generate": {
+    "start": "S",
+    "count": 20,
+    "seed": 5
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "has x",
+      "outcome": "rejected"
+    },
+    {
+      "input": "lacks x",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "own v",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "later x w",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "open v v",
+      "outcome": "rejected"
+    },
+    {
+      "input": "bound v v w",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "same x x",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    }
+  ]
+}

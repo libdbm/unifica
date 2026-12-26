@@ -1,0 +1,5 @@
+start S;
+skip Note;
+S --> W+;
+W --> [a-z]+;
+Note --> '#' [a-z]* where at_end();

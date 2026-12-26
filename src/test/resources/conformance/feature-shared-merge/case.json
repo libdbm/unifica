@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-F1",
+    "S-F5"
+  ],
+  "description": "Uses of a shared variable merge the structures they add, so b and c conflict wherever a stands and the order of the elements does not matter."
+}

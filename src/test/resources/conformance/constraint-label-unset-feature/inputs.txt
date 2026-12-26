@@ -1,0 +1,7 @@
+has x
+lacks x
+own v
+later x w
+open v v
+bound v v w
+same x x

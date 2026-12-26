@@ -1,0 +1,115 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "a b a b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "B",
+                "children": [
+                  {
+                    "text": "a"
+                  },
+                  {
+                    "text": "b"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "E",
+                "children": []
+              }
+            ]
+          },
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "B",
+                "children": [
+                  {
+                    "text": "a"
+                  },
+                  {
+                    "text": "b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": "a b",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "E",
+                "children": []
+              }
+            ]
+          },
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "B",
+                "children": [
+                  {
+                    "text": "a"
+                  },
+                  {
+                    "text": "b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "input": "",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": true,
+      "tree": {
+        "symbol": "S",
+        "children": [
+          {
+            "symbol": "A",
+            "children": [
+              {
+                "symbol": "E",
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

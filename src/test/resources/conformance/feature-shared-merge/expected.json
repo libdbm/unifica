@@ -1,0 +1,50 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "a b c",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a c b",
+      "outcome": "rejected"
+    },
+    {
+      "input": "b a c",
+      "outcome": "rejected"
+    },
+    {
+      "input": "b c a",
+      "outcome": "rejected"
+    },
+    {
+      "input": "c a b",
+      "outcome": "rejected"
+    },
+    {
+      "input": "c b a",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a b b",
+      "outcome": "accepted",
+      "penalty": 0
+    },
+    {
+      "input": "b a b",
+      "outcome": "accepted",
+      "penalty": 0
+    },
+    {
+      "input": "b c",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a c",
+      "outcome": "accepted",
+      "penalty": 0
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+start S;
+S --> 'open' V{f: {g: $G}}:v where has_feature(v.f, 'g');
+S --> 'not' V{f: {g: $G}}:v where !has_feature(v.f, 'g');
+S --> 'twin' T{f: {g: $G}}:t where has_feature(t.e, 'g');
+S --> 'own' O{f: {g: $G}}:o where has_feature(o.f, 'g');
+S --> 'later' V{f: {g: $G}}:v W{g: $G} where equals(v.f.g, 'sg');
+V{f: $V} --> 'v';
+T{f: $V, e: $V} --> 't';
+O{f: {g: $V}} --> 'o';
+W{g: sg} --> 'w';

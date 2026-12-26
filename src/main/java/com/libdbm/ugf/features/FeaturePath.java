@@ -19,6 +19,7 @@ public record FeaturePath(List<String> parts) implements Value {
     if (parts == null || parts.isEmpty()) {
       throw new IllegalArgumentException("Feature path must have at least one part");
     }
+    parts = List.copyOf(parts);
   }
 
   /** The root variable name (first part). */
@@ -34,11 +35,6 @@ public record FeaturePath(List<String> parts) implements Value {
   /** Check if this is a simple variable (no feature path). */
   public boolean isSimple() {
     return parts.size() == 1;
-  }
-
-  @Override
-  public boolean isVariable() {
-    return true;
   }
 
   @Override

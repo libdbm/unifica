@@ -1,0 +1,8 @@
+{
+  "rules": [
+    "S-F5",
+    "S-P6",
+    "S-P9"
+  ],
+  "description": "One X shares a variable between l and r and the other does not. After Y both give l and r equal values, but only the second accepts the different values of Z, whichever is declared last."
+}

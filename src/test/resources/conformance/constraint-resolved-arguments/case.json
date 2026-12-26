@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-C7",
+    "S-C11"
+  ],
+  "description": "Positional and lexical predicates resolve a variable argument to its binding, as they accept the constant itself."
+}

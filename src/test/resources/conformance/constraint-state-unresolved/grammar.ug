@@ -1,0 +1,9 @@
+start S;
+S --> A N;
+S --> K L;
+A --> 'a' ==> null;
+N --> I | C;
+I --> 'i' where in_state(I.missing);
+C --> 'c' where state_contains(C.missing);
+K --> 'k' ==> l;
+L --> 'l':w where in_state(w), state_contains(w);

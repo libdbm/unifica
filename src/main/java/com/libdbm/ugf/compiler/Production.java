@@ -13,6 +13,8 @@ import java.util.Objects;
  * @param symbol the left-hand symbol
  * @param features the left-hand features
  * @param rhs the right-hand side
+ * @param positions for each element of {@code rhs}, its place among the elements written in the
+ *     source production, which lowering keeps (S-P3); unused for an auxiliary symbol
  * @param plan the production's constraints
  * @param cost the production cost (S-P7)
  * @param auxiliary true for a production introduced by lowering, which does not appear in trees
@@ -23,6 +25,7 @@ public record Production(
     String symbol,
     Structure features,
     List<Element> rhs,
+    List<Integer> positions,
     Plan plan,
     long cost,
     boolean auxiliary) {
@@ -32,5 +35,9 @@ public record Production(
     Objects.requireNonNull(features, "features");
     Objects.requireNonNull(plan, "plan");
     rhs = List.copyOf(rhs);
+    positions = List.copyOf(positions);
+    if (positions.size() != rhs.size()) {
+      throw new IllegalArgumentException("one position is needed for each element");
+    }
   }
 }

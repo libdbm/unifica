@@ -1,0 +1,8 @@
+start S;
+S --> C{a: $A, b: $B} D{a: $A, b: $B};
+S --> G{a: {f: $Q}, b: $Q};
+C{a: $X, b: $X} --> F{x: $X};
+F{x: {seed: k}} --> 'c';
+D{a: {f: one}, b: {f: two}} --> 'd';
+G{a: $X, b: $X} --> H{x: $X};
+H{x: {g: q}} --> 'e';

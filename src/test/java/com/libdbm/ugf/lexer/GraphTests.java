@@ -2,6 +2,7 @@ package com.libdbm.ugf.lexer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.libdbm.ugf.ErrorDetails;
 import com.libdbm.ugf.Result;
 import com.libdbm.ugf.features.Structure;
 import com.libdbm.ugf.parser.Token;
@@ -189,5 +190,25 @@ class GraphTests {
     final var cells = List.of(List.of(token("a", 0, "A")), List.<Token>of());
 
     assertInstanceOf(Result.Failure.class, TokenSource.alternatives(cells).tokenize(""));
+  }
+
+  /** S-L1: offsets lie in the input and ids index the node list, so neither is negative. */
+  @Test
+  void testNegativeNode() {
+    assertThrows(IllegalArgumentException.class, () -> new Node(-1, 0, STATES));
+    assertThrows(IllegalArgumentException.class, () -> new Node(0, -1, STATES));
+  }
+
+  /** S-L6: a token before the input's start is refused, as other invalid caller tokens are. */
+  @Test
+  void testNegativeTokenRejected() {
+    final var token = new Token("x", Structure.EMPTY, -1, 0);
+
+    for (final var source :
+        List.of(
+            TokenSource.of(List.of(token)), TokenSource.alternatives(List.of(List.of(token))))) {
+      final var error = assertInstanceOf(Result.Failure.class, source.tokenize("x")).error();
+      assertEquals(TokenSource.TOKENS, ((ErrorDetails) error).code());
+    }
   }
 }

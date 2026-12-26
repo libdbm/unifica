@@ -1,0 +1,6 @@
+start S;
+S --> X{l: $A, r: $B} Y{l: $A, r: $B} Z{l: $A, r: $B};
+X{l: $P, r: $Q} --> 'x';
+X{l: $P, r: $P} --> 'x';
+Y{l: {k: a}, r: {k: a}} --> 'y';
+Z{l: {f: x}, r: {f: y}} --> 'z';

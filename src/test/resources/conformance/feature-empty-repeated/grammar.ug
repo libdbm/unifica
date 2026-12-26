@@ -1,0 +1,5 @@
+start S;
+S --> N{f: $A} N{f: $B} C{f: $A} D{f: $B};
+N{f: $X} --> ;
+C{f: p} --> 'c';
+D{f: q} --> 'd';

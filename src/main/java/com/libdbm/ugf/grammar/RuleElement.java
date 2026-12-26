@@ -91,7 +91,6 @@ public sealed interface RuleElement {
    */
   record Repetition(RuleElement element, Quantifier quantifier) implements RuleElement {}
 
-  /** Alternation (choice between options) */
   /** A parenthesised sequence of elements, as a group or an alternation option (S-G4). */
   record Sequence(List<RuleElement> elements) implements RuleElement {
     public Sequence {

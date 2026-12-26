@@ -76,7 +76,8 @@ final class Sequence implements Comparable<Sequence> {
         // A shared part is equal and has the same length, so both sides stay aligned.
         mine.pop();
         theirs.pop();
-      } else if (a.left != null) {
+      } else if (a.left != null && a.size >= b.size) {
+        // Splitting the longer one finds a part that one side extends before entering it.
         mine.pop();
         push(mine, a.right);
         push(mine, a.left);

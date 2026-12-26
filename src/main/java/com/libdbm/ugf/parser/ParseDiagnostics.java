@@ -237,16 +237,10 @@ public final class ParseDiagnostics {
 
   /** Why a candidate path failed to produce a successful parse. */
   public enum FailureKind {
-    /** A complete parse exists but its LHS symbol is not the grammar start symbol. */
-    WRONG_START,
     /** The candidate failed a required constraint during completion or extraction. */
     CONSTRAINT,
-    /** Feature unification between the waiting and completed items failed. */
-    UNIFICATION,
     /** A partial parse got stuck waiting for a symbol that never arrived. */
-    DEAD_END,
-    /** A duplicate item was dropped by the chart because a lower-penalty path already existed. */
-    DROPPED
+    DEAD_END
   }
 
   /**

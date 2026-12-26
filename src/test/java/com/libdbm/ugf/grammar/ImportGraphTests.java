@@ -471,4 +471,12 @@ final class ImportGraphTests {
     assertEquals(4, stats.maxFanIn()); // core is imported by 4 modules
     assertEquals("core", stats.maxFanInModule());
   }
+
+  @Test
+  void testDotEscapesNames() {
+    final var graph = new ImportGraph();
+    graph.add("a\"b\\c", Grammar.builder().build());
+
+    assertTrue(graph.toDot().contains("\"a\\\"b\\\\c\""), graph.toDot());
+  }
 }

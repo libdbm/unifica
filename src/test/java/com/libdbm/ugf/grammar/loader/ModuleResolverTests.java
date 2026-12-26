@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.libdbm.ugf.ErrorDetails;
 import com.libdbm.ugf.Result;
 import com.libdbm.ugf.grammar.*;
+import com.libdbm.ugf.parser.ParserFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -401,7 +402,7 @@ class ModuleResolverTests {
   class CircularDependencies {
 
     @Test
-    @DisplayName("handles circular imports gracefully")
+    @DisplayName("a circular import is a failure")
     void handles_circular() throws IOException {
       // Create two modules that import each other
       final var moduleA = tempDir.resolve("moduleA.ug");
@@ -437,9 +438,88 @@ class ModuleResolverTests {
 
       resolver.addSearchPath(tempDir);
 
-      // Should not throw or infinite loop
-      final var resolved = resolver.resolve(grammar).orElseThrow();
-      assertNotNull(resolved);
+      // S-I3, and again: a failure caches nothing, so a reused resolver reports it too
+      for (var i = 0; i < 2; i++) {
+        final var error = assertInstanceOf(Result.Failure.class, resolver.resolve(grammar)).error();
+        assertEquals(ModuleResolver.CYCLE, ((ErrorDetails) error).code());
+        assertTrue(((ErrorDetails) error).message().contains("moduleA.ug"));
+        assertTrue(((ErrorDetails) error).message().contains("moduleB.ug"));
+      }
+    }
+
+    @Test
+    void testCycleThroughRoot() throws IOException {
+      Files.writeString(tempDir.resolve("root.ug"), "import \"b.ug\";\nstart S;\nS --> 'x';\n");
+      Files.writeString(tempDir.resolve("b.ug"), "import \"root.ug\";\nB --> 'b';\n");
+
+      final var result =
+          UnificationGrammarParserFactory.parseWithImports(tempDir.resolve("root.ug"));
+
+      final var error = assertInstanceOf(Result.Failure.class, result).error();
+      assertEquals(ModuleResolver.CYCLE, ((ErrorDetails) error).code());
+    }
+
+    @Test
+    void testSelfImport() throws IOException {
+      Files.writeString(tempDir.resolve("self.ug"), "import \"self.ug\";\nstart S;\nS --> 'x';\n");
+
+      final var result =
+          UnificationGrammarParserFactory.parseWithImports(tempDir.resolve("self.ug"));
+
+      final var error = assertInstanceOf(Result.Failure.class, result).error();
+      assertEquals(ModuleResolver.CYCLE, ((ErrorDetails) error).code());
+    }
+  }
+
+  @Nested
+  @DisplayName("Repeated imports")
+  class Repeated {
+
+    private Grammar load(final String root) throws IOException {
+      Files.writeString(tempDir.resolve("main.ug"), root);
+      return UnificationGrammarParserFactory.parseWithImports(tempDir.resolve("main.ug"))
+          .orElseThrow();
+    }
+
+    /** S-I2: a production reached by two paths is imported once, at its first position. */
+    @Test
+    void testDiamond() throws IOException {
+      Files.writeString(tempDir.resolve("d.ug"), "X --> 'x' 'y';\nX --> 'z' 'z';\n");
+      Files.writeString(tempDir.resolve("b.ug"), "import \"d.ug\";\nX --> 'b' 'b';\n");
+      Files.writeString(tempDir.resolve("c.ug"), "import \"d.ug\";\nX --> 'c' 'c';\n");
+
+      final var grammar =
+          load("import \"b.ug\";\nimport \"c.ug\";\nstart S;\nS --> X;\nX --> 'm' 'm';\n");
+
+      assertEquals(
+          List.of("x", "z", "b", "c", "m"),
+          grammar.rulesFor("X").stream()
+              .map(rule -> ((RuleElement.Terminal) rule.rhs().getFirst()).text())
+              .toList());
+      final var parsed = ParserFactory.create(grammar).orElseThrow().parse("x y");
+      assertTrue(parsed.success());
+      assertFalse(parsed.ambiguous());
+    }
+
+    @Test
+    void testOverlappingImports() throws IOException {
+      Files.writeString(
+          tempDir.resolve("lib.ug"), "module lib;\nexport X, Y;\nX --> 'x' 'y';\nY --> 'y' 'y';\n");
+
+      final var grammar = load("import lib {X};\nimport lib.*;\nstart S;\nS --> X | Y;\n");
+
+      assertEquals(1, grammar.rulesFor("X").size());
+      assertEquals(1, grammar.rulesFor("Y").size());
+    }
+
+    /** Two equal productions in one file are both kept: they are two derivations (S-P4). */
+    @Test
+    void testDeclaredTwice() throws IOException {
+      Files.writeString(tempDir.resolve("d.ug"), "X --> 'x' 'y';\nX --> 'x' 'y';\n");
+
+      final var grammar = load("import \"d.ug\";\nstart S;\nS --> X;\n");
+
+      assertEquals(2, grammar.rulesFor("X").size());
     }
   }
 
@@ -550,6 +630,47 @@ class ModuleResolverTests {
       final var grammar = new Grammar(Map.of(), List.of(), null, "S");
 
       assertTrue(grammar.module().isExported("anything"));
+    }
+  }
+
+  /** S-I2: only imports are deduplicated; a production declared twice stays declared twice. */
+  @Test
+  void testRepeatedDeclarationsKept() {
+    final var rule = new GrammarRule("S", List.of(new RuleElement.Terminal("a", null)));
+    final var grammar = Grammar.builder().start("S").add(rule).add(rule).build();
+
+    assertEquals(2, resolver.resolve(grammar).orElseThrow().rulesFor("S").size());
+  }
+
+  @Nested
+  @DisplayName("Declaration order")
+  class Order {
+
+    private List<String> symbols(final String root) throws IOException {
+      Files.writeString(
+          tempDir.resolve("base.ug"), "P --> 'z' 'z';\nQ --> 'a' 'b';\nP --> 'a' 'b';\n");
+      Files.writeString(tempDir.resolve("main.ug"), root);
+      return UnificationGrammarParserFactory.parseWithImports(tempDir.resolve("main.ug"))
+          .orElseThrow()
+          .declarations()
+          .stream()
+          .map(rule -> rule.lhs().symbol())
+          .toList();
+    }
+
+    @Test
+    @DisplayName("imported rules keep their order between symbols (S-I1)")
+    void testImported() throws IOException {
+      assertEquals(
+          List.of("P", "Q", "P", "S", "P"),
+          symbols("import \"base.ug\";\nstart S;\nS --> P;\nP --> 'c' 'c';\n"));
+    }
+
+    @Test
+    @DisplayName("a module beside a directory of the same name is found")
+    void testDirectory() throws IOException {
+      Files.createDirectory(tempDir.resolve("base"));
+      assertEquals(List.of("P", "Q", "P", "S"), symbols("import base;\nstart S;\nS --> P;\n"));
     }
   }
 }

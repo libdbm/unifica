@@ -323,4 +323,13 @@ class VocabularyTests {
       assertTrue(result.contains("runs"));
     }
   }
+
+  /** One punctuation character is a literal, whatever words there are. */
+  @Test
+  void testPunctuation() {
+    final var words = Vocabulary.builder().add("x", Structure.EMPTY).build();
+    final var generator = new VocabularyGenerator(words, new Random(1), false);
+
+    assertEquals(".", generator.generate(".", Structure.EMPTY).orElseThrow());
+  }
 }

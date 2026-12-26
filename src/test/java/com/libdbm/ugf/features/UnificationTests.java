@@ -51,33 +51,6 @@ class UnificationTests {
     }
 
     @Test
-    void testThreeWaySubstitutes() {
-      final var item = Structure.builder().with("other", new Variable("x")).build();
-      final var completed = Structure.builder().with("num", "sg").build();
-      final var expected = Structure.builder().with("num", new Variable("x")).build();
-
-      final var result = Unifier.unify(item, completed, expected, Bindings.EMPTY);
-
-      final var unification = assertInstanceOf(Result.Success.class, result).value();
-      final var structure = ((Unification<?>) unification).value();
-      assertEquals(Structure.builder().with("other", "sg").with("num", "sg").build(), structure);
-      assertEquals(new StringConstant("sg"), ((Unification<?>) unification).bindings().get("x"));
-    }
-
-    @Test
-    void testThreeWayFailureReason() {
-      final var item = Structure.EMPTY;
-      final var completed = Structure.builder().with("num", "pl").build();
-      final var expected = Structure.builder().with("num", "sg").build();
-
-      final var result = Unifier.unify(item, completed, expected, Bindings.EMPTY);
-
-      final var error = assertInstanceOf(Result.Failure.class, result).error();
-      assertEquals(
-          "Feature 'num' incompatible: expected sg but got pl", ((ErrorDetails) error).message());
-    }
-
-    @Test
     void testOccursThroughBinding() {
       final var x = new Variable("x");
       final var binding = Binding.of("t", Structure.builder().with("f", x).build());
@@ -166,30 +139,27 @@ class UnificationTests {
   @DisplayName("Value Type Tests")
   class ValueTypeTests {
     @Test
-    @DisplayName("StringConstant is atomic and not variable")
+    @DisplayName("StringConstant is atomic")
     void string_constant_properties() {
       final var s = new StringConstant("test");
-      assertFalse(s.isVariable());
       assertTrue(s.isAtomic());
       assertEquals("test", s.display());
       assertEquals("test", s.value());
     }
 
     @Test
-    @DisplayName("NumericConstant is atomic and not variable")
+    @DisplayName("NumericConstant is atomic")
     void numeric_constant_properties() {
       final var n = NumericConstant.of(42);
-      assertFalse(n.isVariable());
       assertTrue(n.isAtomic());
       assertEquals("42", n.display());
       assertEquals(42, n.asInteger());
     }
 
     @Test
-    @DisplayName("BooleanConstant is atomic and not variable")
+    @DisplayName("BooleanConstant is atomic")
     void boolean_constant_properties() {
       final var t = BooleanConstant.TRUE;
-      assertFalse(t.isVariable());
       assertTrue(t.isAtomic());
       assertEquals("true", t.display());
       assertTrue(t.value());
@@ -200,20 +170,18 @@ class UnificationTests {
     }
 
     @Test
-    @DisplayName("Variable is variable and not atomic")
+    @DisplayName("Variable is not atomic")
     void variable_properties() {
       final var v = Variable.of("?x");
-      assertTrue(v.isVariable());
       assertFalse(v.isAtomic());
       assertEquals("?x", v.display());
       assertEquals("x", v.name());
     }
 
     @Test
-    @DisplayName("Structure is not variable and not atomic")
+    @DisplayName("Structure is not atomic")
     void structure_properties() {
       final var fs = Structure.builder().with("num", "sing").build();
-      assertFalse(fs.isVariable());
       assertFalse(fs.isAtomic());
       assertTrue(fs.display().contains("num"));
     }
@@ -519,102 +487,6 @@ class UnificationTests {
 
       assertEquals(fs1, fs2);
       assertNotEquals(fs1, fs3);
-    }
-  }
-
-  @Nested
-  @DisplayName("FeatureUtils Tests")
-  class FeatureUtilsTests {
-    @Test
-    @DisplayName("fromMap converts string map to Structure")
-    void from_map_conversion() {
-      final var map = new HashMap<String, String>();
-      map.put("num", "sing");
-      map.put("person", "third"); // non-numeric string
-      map.put("var", "?x");
-
-      final var fs = Utilities.fromMap(map);
-
-      assertEquals(3, fs.size());
-      assertInstanceOf(StringConstant.class, fs.get("num"));
-      assertInstanceOf(StringConstant.class, fs.get("person"));
-      assertInstanceOf(Variable.class, fs.get("var"));
-    }
-
-    @Test
-    @DisplayName("fromMap recognizes numeric values")
-    void from_map_numeric_recognition() {
-      final var map = new HashMap<String, String>();
-      map.put("int", "42");
-      map.put("float", "3.14");
-
-      final var fs = Utilities.fromMap(map);
-
-      assertInstanceOf(NumericConstant.class, fs.get("int"));
-      assertInstanceOf(NumericConstant.class, fs.get("float"));
-    }
-
-    @Test
-    @DisplayName("fromMap recognizes boolean values")
-    void from_map_boolean_recognition() {
-      final var map = new HashMap<String, String>();
-      map.put("t", "true");
-      map.put("f", "false");
-      map.put("T", "TRUE");
-
-      final var fs = Utilities.fromMap(map);
-
-      assertInstanceOf(BooleanConstant.class, fs.get("t"));
-      assertInstanceOf(BooleanConstant.class, fs.get("f"));
-      assertInstanceOf(BooleanConstant.class, fs.get("T"));
-      assertEquals(BooleanConstant.TRUE, fs.get("t"));
-      assertEquals(BooleanConstant.FALSE, fs.get("f"));
-    }
-
-    @Test
-    @DisplayName("fromMap treats ? prefix as variable")
-    void from_map_variable_prefix() {
-      final var map = new HashMap<String, String>();
-      map.put("v", "?x");
-
-      final var fs = Utilities.fromMap(map);
-      final var v = (Variable) fs.get("v");
-      assertEquals("x", v.name());
-    }
-
-    @Test
-    @DisplayName("valueToString converts values to strings")
-    void value_to_string_conversion() {
-      assertEquals("test", Utilities.valueToString(new StringConstant("test")));
-      assertEquals("42", Utilities.valueToString(NumericConstant.of(42)));
-      assertEquals("true", Utilities.valueToString(BooleanConstant.TRUE));
-      assertEquals("false", Utilities.valueToString(BooleanConstant.FALSE));
-      assertEquals("?x", Utilities.valueToString(Variable.of("x")));
-      assertNull(Utilities.valueToString(null));
-    }
-
-    @Test
-    @DisplayName("valueToString handles nested structures")
-    void value_to_string_nested_structure() {
-      final var fs = Structure.builder().with("a", "b").build();
-      final var str = Utilities.valueToString(fs);
-      assertNotNull(str);
-      assertTrue(str.contains("a"));
-    }
-
-    @Test
-    @DisplayName("fromMap skips null values without NPE")
-    void from_map_skips_null_values() {
-      final var map = new HashMap<String, String>();
-      map.put("valid", "value");
-      map.put("nullKey", null);
-
-      // Should not throw NPE
-      final var fs = Utilities.fromMap(map);
-
-      assertEquals(1, fs.size());
-      assertTrue(fs.has("valid"));
-      assertFalse(fs.has("nullKey"));
     }
   }
 

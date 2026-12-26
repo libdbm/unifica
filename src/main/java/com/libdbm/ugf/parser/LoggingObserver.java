@@ -32,7 +32,7 @@ public final class LoggingObserver implements ParseObserver {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(LoggingObserver.class);
   private final EnumSet<Type> filter;
-  private final List<Object> events = new ArrayList<>();
+  private final List<ParseEvent> events = new ArrayList<>();
   private final boolean log;
   private final int capacity;
   private long dropped;
@@ -80,7 +80,7 @@ public final class LoggingObserver implements ParseObserver {
     return dropped;
   }
 
-  private void keep(final Object event) {
+  private void keep(final ParseEvent event) {
     if (events.size() < capacity) {
       events.add(event);
     } else {
@@ -205,14 +205,13 @@ public final class LoggingObserver implements ParseObserver {
   }
 
   /** Get all collected events. */
-  public List<Object> events() {
+  public List<ParseEvent> events() {
     return List.copyOf(events);
   }
 
   /** Get events of a specific type. */
-  @SuppressWarnings("unchecked")
-  public <T> List<T> events(final Class<T> type) {
-    return events.stream().filter(type::isInstance).map(e -> (T) e).toList();
+  public <T extends ParseEvent> List<T> events(final Class<T> type) {
+    return events.stream().filter(type::isInstance).map(type::cast).toList();
   }
 
   /** Clear collected events. */

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -333,5 +334,28 @@ class GrammarBuilderTests {
 
       assertEquals(List.of("Z", "A", "M"), grammar.nonterminals());
     }
+  }
+
+  /** A grammar and its copy keep the order of rules across symbols (S-I1). */
+  @Test
+  void testDeclarationOrder() {
+    final var first = new GrammarRule("P", List.of(new RuleElement.Terminal("a")));
+    final var second = new GrammarRule("Q", List.of(new RuleElement.Terminal("b")));
+    final var third = new GrammarRule("P", List.of(new RuleElement.Terminal("c")));
+    final var grammar = Grammar.builder().add(first).add(second).add(third).build();
+
+    assertEquals(List.of(first, second, third), grammar.declarations());
+    assertEquals(grammar.declarations(), grammar.toBuilder().build().declarations());
+    assertEquals(List.of(first, third), grammar.rulesFor("P"));
+  }
+
+  /** A symbol can have an empty list of rules. */
+  @Test
+  void testEmptyRules() {
+    final var grammar =
+        new Grammar(Map.of("S", List.of()), List.of(), ModuleInfo.anonymous(), "S", Set.of(), null);
+
+    assertTrue(grammar.declarations().isEmpty());
+    assertTrue(grammar.hasRulesFor("S"));
   }
 }

@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-C9",
+    "S-C11"
+  ],
+  "description": "An argument that resolves to nothing names no state, not even one called null. A labelled constituent names a state by its text."
+}

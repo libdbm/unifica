@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.libdbm.ugf.compiler.Compiler;
+import com.libdbm.ugf.compiler.Lexeme;
 import com.libdbm.ugf.constraints.Predicates;
 import com.libdbm.ugf.grammar.loader.UnificationGrammarParserFactory;
 import java.nio.file.Path;
@@ -297,5 +298,30 @@ class LexerTests {
     final var graph = tokenize("start S; S --> K+; K --> ('ab' | 'cd')+ [0-9]?;", "abcd1 cdcd");
 
     assertEquals(List.of("abcd1", "cdcd"), texts(graph));
+  }
+
+  /** Skip results are kept only for a skip category that needs the skip after its match. */
+  @Test
+  void testSkipResultsKept() {
+    assertEquals(0, kept("start S; skip C; S --> W; C --> '#'; W --> 'a' where at_start();"));
+    assertTrue(kept("start S; skip C; S --> W; C --> '#' where !at_end(); W --> 'a';") > 0);
+  }
+
+  private static int kept(final String grammar) {
+    final var source = UnificationGrammarParserFactory.unvalidated(grammar).orElseThrow();
+    final var compiled = Compiler.compile(source, Predicates.standard()).orElseThrow();
+    final var names = compiled.predicates().names(Predicates.Phase.POSITIONAL);
+    final var positional =
+        compiled.lexemes().stream()
+            .filter(lexeme -> lexeme.plan().calls(names))
+            .map(Lexeme::id)
+            .collect(Collectors.toSet());
+    final var skips =
+        compiled.lexemes().stream()
+            .filter(lexeme -> compiled.skips().contains(lexeme.category()))
+            .toList();
+    final var skipper = new Skipper(compiled, skips, positional, "#".repeat(100) + "a", 0);
+    assertEquals(100, skipper.skip(0, List.of("DEFAULT")));
+    return skipper.kept();
   }
 }

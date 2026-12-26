@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-C7",
+    "S-L4"
+  ],
+  "description": "A skip category that requires at_end is skipped only when nothing but skipped text follows it, which includes further matches of the same category."
+}

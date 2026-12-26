@@ -1,0 +1,6 @@
+{
+  "rules": [
+    "S-P3"
+  ],
+  "description": "A child can fill either of two elements for the same symbol. The trees agree in productions, spans and tokens, so the element written earlier in the production decides."
+}

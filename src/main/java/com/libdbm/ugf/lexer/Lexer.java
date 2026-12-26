@@ -6,6 +6,7 @@ import com.libdbm.ugf.compiler.Compiled;
 import com.libdbm.ugf.compiler.Lexeme;
 import com.libdbm.ugf.constraints.Environment;
 import com.libdbm.ugf.constraints.Evaluator;
+import com.libdbm.ugf.constraints.Predicates;
 import com.libdbm.ugf.constraints.Verdict;
 import com.libdbm.ugf.features.Binding;
 import com.libdbm.ugf.features.BooleanConstant;
@@ -53,10 +54,17 @@ public final class Lexer implements TokenSource {
   private final List<Lexeme> general = new ArrayList<>();
   private final List<Lexeme> skips = new ArrayList<>();
 
+  /** Ids of the lexemes whose constraints read what follows the match (S-C7). */
+  private final Set<Integer> positional = new HashSet<>();
+
   public Lexer(final Compiled compiled) {
     this.compiled = compiled;
     // Literal lexemes are indexed by their first character (LEX-10); the rest are tried everywhere.
+    final var names = compiled.predicates().names(Predicates.Phase.POSITIONAL);
     for (final var lexeme : compiled.lexemes()) {
+      if (lexeme.plan().calls(names)) {
+        positional.add(lexeme.id());
+      }
       if (!lexeme.anonymous() && compiled.skips().contains(lexeme.category())) {
         skips.add(lexeme);
         continue;
@@ -68,6 +76,17 @@ public final class Lexer implements TokenSource {
         general.add(lexeme);
       }
     }
+  }
+
+  /** Why lexing must stop, or {@code null}: an interruption, or a deadline (zero for none). */
+  static ErrorDetails stopped(final long deadline) {
+    if (Thread.currentThread().isInterrupted()) {
+      return ErrorDetails.of(INTERRUPT, "the lexing thread was interrupted");
+    }
+    if (deadline != 0 && System.nanoTime() - deadline > 0) {
+      return ErrorDetails.of(DEADLINE, "lexing passed the deadline");
+    }
+    return null;
   }
 
   private static void discover(
@@ -84,7 +103,7 @@ public final class Lexer implements TokenSource {
    * lookahead see the whole input, and not anchoring, so {@code ^} and {@code $} mean the input's
    * start and end.
    */
-  private static Matcher region(final Pattern pattern, final String input, final int position) {
+  static Matcher region(final Pattern pattern, final String input, final int position) {
     return pattern
         .matcher(input)
         .region(position, input.length())
@@ -93,7 +112,7 @@ public final class Lexer implements TokenSource {
   }
 
   /** Binds the lexeme's symbol to the whole token and each label to its part. */
-  private static Environment bind(
+  static Environment bind(
       final Environment environment,
       final Lexeme lexeme,
       final Matcher matcher,
@@ -197,28 +216,30 @@ public final class Lexer implements TokenSource {
     final var discovered = new LinkedHashMap<Key, Boolean>();
     final var pending = new ArrayList<Pending>();
     final var finals = new ArrayList<Key>();
+    final var skipper = new Skipper(compiled, skips, positional, input, deadline);
     final var start = new Key(0, List.of("DEFAULT"));
     discover(start, frontier, discovered);
     while (!frontier.isEmpty()) {
       for (final var key : frontier.pollFirstEntry().getValue()) {
-        if (Thread.currentThread().isInterrupted()) {
-          return Result.failure(ErrorDetails.of(INTERRUPT, "the lexing thread was interrupted"));
-        }
-        if (deadline != 0 && System.nanoTime() - deadline > 0) {
-          return Result.failure(ErrorDetails.of(DEADLINE, "lexing passed the deadline"));
-        }
         if (nodes > 0 && discovered.size() > nodes) {
           return Result.failure(
               ErrorDetails.of(
                   NODES,
                   "the token graph has more than " + nodes + " nodes (lexical state branching?)"));
         }
-        final var position = skip(input, key.offset(), key.states());
+        // Skipping checks the deadline and interruption, so every node does.
+        final var position = skipper.skip(key.offset(), key.states());
+        if (skipper.failure() != null) {
+          return Result.failure(skipper.failure());
+        }
         if (position == input.length()) {
           finals.add(key);
           continue;
         }
-        final var matches = matches(input, key, position);
+        final var matches = matches(input, key, position, skipper);
+        if (skipper.failure() != null) {
+          return Result.failure(skipper.failure());
+        }
         if (matches == null) {
           return Result.failure(
               ErrorDetails.of(OVERFLOW, "token penalty overflow at offset " + position));
@@ -267,42 +288,12 @@ public final class Lexer implements TokenSource {
     return Result.success(build(discovered.keySet(), pending, finals));
   }
 
-  /** The offset after any whitespace and skip-category matches at {@code offset} (S-L4). */
-  private int skip(final String input, final int offset, final List<String> states) {
-    final var state = states.getLast();
-    var position = offset;
-    var moved = true;
-    while (moved && position < input.length()) {
-      moved = false;
-      if (compiled.whitespace() != null) {
-        final var matcher = region(compiled.whitespace(), input, position);
-        if (matcher.lookingAt() && matcher.end() > position) {
-          position = matcher.end();
-          moved = true;
-        }
-      }
-      for (final var lexeme : skips) {
-        if (position >= input.length()
-            || !lexeme.states().isEmpty() && !lexeme.states().contains(state)) {
-          continue;
-        }
-        final var matcher = region(lexeme.pattern(), input, position);
-        if (matcher.lookingAt()
-            && matcher.end() > position
-            && allowed(lexeme, matcher, input, states, position)) {
-          position = matcher.end();
-          moved = true;
-        }
-      }
-    }
-    return position;
-  }
-
   /**
    * The accepted matches of maximal length at {@code position}, or {@code null} if a token's
    * penalty overflowed.
    */
-  private List<Match> matches(final String input, final Key key, final int position) {
+  private List<Match> matches(
+      final String input, final Key key, final int position, final Skipper skipper) {
     final var state = key.states().getLast();
     final var environment = Environment.of(compiled.predicates()).lexical(key.states(), position);
     final var accepted = new ArrayList<Match>();
@@ -322,8 +313,8 @@ public final class Lexer implements TokenSource {
         continue;
       }
       final var end =
-          !lexeme.plan().isEmpty()
-              && skip(input, matcher.end(), apply(key.states(), lexeme.transition()))
+          positional.contains(lexeme.id())
+              && skipper.skip(matcher.end(), apply(key.states(), lexeme.transition()))
                   == input.length();
       final var bound =
           bind(environment, lexeme, matcher, input.substring(position, matcher.end()), end);
@@ -353,25 +344,7 @@ public final class Lexer implements TokenSource {
     return accepted;
   }
 
-  /** True if a skip lexeme's required constraints hold for this match (S-L4). */
-  private boolean allowed(
-      final Lexeme lexeme,
-      final Matcher matcher,
-      final String input,
-      final List<String> states,
-      final int position) {
-    if (lexeme.plan().isEmpty()) {
-      return true;
-    }
-    final var environment = Environment.of(compiled.predicates()).lexical(states, position);
-    // Skip categories apply no transitions (S-L4).
-    final var end = skip(input, matcher.end(), states) == input.length();
-    final var bound =
-        bind(environment, lexeme, matcher, input.substring(position, matcher.end()), end);
-    return Evaluator.evaluate(lexeme.plan(), bound) instanceof Verdict.Accepted;
-  }
-
-  private record Key(int offset, List<String> states) {}
+  record Key(int offset, List<String> states) {}
 
   private record Pending(
       Key from, Key to, int start, String text, String category, Structure features, long cost) {}

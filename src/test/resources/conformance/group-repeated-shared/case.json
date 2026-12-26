@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-F5",
+    "S-G4"
+  ],
+  "description": "A repetition whose elements share a variable accepts what its expansion into N --> X N | X accepts. The first element equates l and r, so the conflicting values of g that d and c give them are rejected."
+}

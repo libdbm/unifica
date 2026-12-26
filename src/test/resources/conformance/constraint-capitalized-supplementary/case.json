@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-C9",
+    "S-L7"
+  ],
+  "description": "is_capitalized reads the first code point: U+10400 is an uppercase letter outside the basic multilingual plane, and U+10428 is its lowercase form."
+}

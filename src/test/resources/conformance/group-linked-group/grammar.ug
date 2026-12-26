@@ -1,0 +1,8 @@
+start S;
+S --> (P{a: $A, b: $B} Q{a: $A}) R{b: $B} (L{a: $A});
+P{a: $Z, b: $Z} --> 'p';
+Q{a: {x: one}} --> 'q';
+R{b: {y: two}} --> 'r';
+T{a: {y: three}} --> 't';
+U{a: {y: two}} --> 'u';
+L{a: $V} --> T{a: $V} | U{a: $V};

@@ -1,0 +1,10 @@
+a pyes
+a pno
+a iyes
+a ino
+a dyes
+a dno
+a cyes
+a cno
+a oyes
+a ono

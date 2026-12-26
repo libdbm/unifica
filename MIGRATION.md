@@ -253,3 +253,70 @@ noun{lemma: $L} --> {TOKEN}{cat: noun, lemma: $L};
 
 `RuleElement.TokenMatch` and `compiler.Element.Token` gain a `features` component; code that builds them directly
 passes `Structure.EMPTY` for the 2.0.0 behaviour.
+
+## From 2.1.0 to 3.0.0
+
+### Removed and changed API
+
+| 2.1.0 | 3.0.0 |
+|-------|-------|
+| `features.Utilities.fromMap(map)` | Build the structure with `Structure.builder()`. |
+| `features.Utilities.valueToString(value)` | `value.display()`, or `value.text()` for a string's own text. |
+| `generator.TokenMatchGenerator` | Removed; nothing called it. |
+| `Unifier.unify(item, completed, expected, bindings)` | `Unifier.unify(left, right, bindings)`, then `Unifier.substitute(value, bindings)` for each value that needs the result. |
+| `LoggingObserver.events()` returning `List<Object>` | Returns `List<ParseEvent>`. A `switch` over the `ParseEvents` records is now exhaustive. |
+| `new Node(id, offset, states)` with a negative id or offset | Throws `IllegalArgumentException`. |
+| Record patterns on `GrammarRule(lhs, rhs, constraints, kind, cost, transition)` | Add a seventh component, `labels`: the names that the other alternatives of the same source production define. The constructor with six arguments still works and leaves it empty. |
+| Record patterns on `Grammar(rules, imports, module, start, skips, whitespace)` | Add a seventh component, `declarations`: every rule in declaration order. The constructors with four and six arguments still work, and take the order symbol by symbol. |
+| Record patterns on `Limits(states, agenda, links, nodes, depth, tree, diagnostics, deadline)` | Add `positions` before `deadline`: the most bytes for token positions. The constructor with eight arguments still works and sets 256 MB; `Limits.NONE` has no limit. |
+| `value.isVariable()` | `value instanceof Variable`. It was also true for a `FeaturePath`. |
+| `FailureKind.WRONG_START`, `UNIFICATION`, `DROPPED` | Removed; no diagnostics ever had them. |
+| Reading `Bindings.get(name)` after `Unifier.unify` | The value can be another variable where 2.1.0 gave the structure that it holds. Read it through `Unifier.substitute(value, bindings)`, which nested values already needed. |
+| A null feature value, or a null component of `Binding` | Throws `NullPointerException` when the value is built. |
+
+### Grammars that no longer load
+
+- A circular import fails with `import.cycle`, and the message lists the files. Move the shared productions into a file
+  that both import.
+- A constraint whose feature path starts at a label that no alternative of the production defines, such as
+  `equals(typo.num, 'sg')`, is a validation error. In 2.1.0 the path silently resolved to nothing.
+- So is a constraint that names a nonterminal instead of its label, such as `S --> NP where is_capitalized(NP)`. Write
+  `S --> NP:n where is_capitalized(n)`. Such a name was bound in 1.x. In 2.x it resolved to nothing.
+
+### Results that change
+
+- Grammars with a cycle of unit or empty productions can select a different tree, and can stop being `ambiguous`. The
+  2.1.0 tree could lack children.
+- Where the productions of one symbol are not together, or arrive by several imports, the tree chosen among equally
+  cheap ones follows the declaration order (S-I1, S-P3). It can differ from the tree of 2.1.0.
+- `\f` in a literal matches a form feed, and no longer the letter `f`.
+- Inputs that were `ambiguous` only because a file was imported by two paths no longer are.
+- The predicates listed under "Fixed" in the changelog now hold for a variable argument whose value matches.
+- Grammars in which many symbols derive each other parse more slowly, since the parser now compares only derivations
+  without repetition. The work is limited: a cycle of five symbols that all derive each other takes a few hundred
+  milliseconds. Past the limit, the tree has the lowest penalty and covers the input, but can be another than S-P3
+  prefers, and `ambiguous` can be false for an ambiguous input.
+- `equals`, `get_feature` and `feature_eq` are false when the value is an unbound variable (S-C11).
+- Some inputs are now rejected where three or more elements share a variable. With `S --> X{v: $V} X{v: $V} X{v: $V};`
+  and `v` values `{bar: x}`, `{foo: x}` and `{foo: y}` in that order, the last two conflict, but 2.1.0 compared each
+  with the first only. If the elements are not meant to agree, give them different variables.
+- A constraint on a label now sees what later elements add. With `S --> X{f: $A}:x Y{f: $A} where equals(x.f, 'y');`, an
+  `X` that leaves `f` open is accepted when `Y` has `f: y`; 2.1.0 rejected it. A negated constraint can change the other
+  way, and a weighted one can change the penalty. Generation follows the same rule.
+- Some `ambiguous` inputs select a different tree, often one that differs only in labels. When two trees differ only
+  in which element of a production each child fills, as with `S --> B? B:x*;`, the element written earlier now comes
+  first (S-P3).
+- A variable that holds a `Binding` from a caller token's features keeps its text only while everything it unifies with
+  has the same text. The same holds for a feature that an element writes as a structure: with `{TOKEN}{f: {g: $G}}:x`,
+  `equals(x.f, 'abc')` is false for a token whose `f` is a `Binding` with that text. 2.1.0 kept the text there. Write
+  the element without the structure to compare the text.
+- A parse whose positional constraints need more than `Limits.positions` ends with `LIMIT` and `Stop.POSITIONS`. The
+  default allows about 90,000 tokens where every token could also be read as half of a longer one, and far more
+  otherwise. 2.1.0 already allocated 836 MB for 4,000 such tokens.
+- Parsing alternative caller tokens with different texts can need many more states, up to one for each combination of
+  texts, where a constraint reads the text of the constituent that contains them. 2.1.0 checked only one combination.
+  `has_feature`, `agree`, `is_bound` and the other built-in predicates on features and types do not read the text. A
+  predicate of your own that takes a label is assumed to.
+  Passing the input text, `parser.parse(graph, input)`, avoids this, because a constituent's text is then the input that
+  it spans. Alternatives with the same text are not affected. Otherwise set `Limits`.
+- Generation with a fixed `Random` seed gives different sentences.

@@ -1,0 +1,11 @@
+start S;
+S --> 'has' X{num: $N}:x where has_feature(x, 'num');
+S --> 'lacks' X{num: $N}:x where !has_feature(x, 'num');
+S --> 'own' V{num: $N}:v where has_feature(v, 'num');
+S --> 'later' X{num: $N}:x W{num: $N} where has_feature(x, 'num'), equals(x.num, 'sg');
+S --> 'open' V{num: $N}:x V{num: $N}:y where equals(x.num, y.num);
+S --> 'bound' V{num: $N}:x V{num: $N}:y W{num: $N} where equals(x.num, y.num);
+S --> 'same' X{num: $M}:x X{num: $K}:y where equals(x, y);
+X --> 'x';
+V{num: $Q} --> 'v';
+W{num: sg} --> 'w';

@@ -6,6 +6,7 @@ import com.libdbm.ugf.Result;
 import com.libdbm.ugf.features.*;
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
@@ -27,55 +28,60 @@ final class Builtins {
   private static final int PATTERNS = 256;
 
   /**
-   * Compiled patterns for non-constant regex arguments, bounded and least recently used (CON-9).
+   * Compiled patterns for regex arguments (CON-9). Lookups take no lock. The cache is cleared when
+   * it reaches {@link #PATTERNS} entries, which bounds it to that size plus one entry per thread
+   * that is adding a pattern at the time.
    */
-  private static final Map<String, Pattern> CACHE =
-      Collections.synchronizedMap(
-          new LinkedHashMap<>(PATTERNS, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(final Map.Entry<String, Pattern> eldest) {
-              return size() > PATTERNS;
-            }
-          });
+  private static final Map<String, Pattern> CACHE = new ConcurrentHashMap<>();
 
   private Builtins() {}
 
   /** Registers every builtin: the position predicates are positional, the rest syntactic. */
   static void register(final Predicates.Builder builder) {
     final var phase = Predicates.Phase.SYNTACTIC;
-    builder.add("agree", 2, 2, phase, Builtins::agrees);
-    builder.add("unify", 2, 2, phase, Builtins::agrees);
+    builder.add("agree", 2, 2, phase, new Featural(Set.of(0, 1), Builtins::agrees));
+    builder.add("unify", 2, 2, phase, new Featural(Set.of(0, 1), Builtins::agrees));
     builder.add(
         "has_feature",
         2,
         2,
         phase,
-        (environment, args) -> {
-          final var structure = features(environment.resolve(args.get(0)));
-          final var name = environment.resolve(args.get(1));
-          return structure != null
-              && name != null
-              && name.text() != null
-              && structure.has(name.text());
-        });
+        new Featural(
+            Set.of(0),
+            (environment, args) -> {
+              final var structure = features(environment.resolve(args.get(0)));
+              final var name = environment.resolve(args.get(1));
+              return structure != null
+                  && name != null
+                  && name.text() != null
+                  && structure.has(name.text());
+            }));
     builder.add(
         "get_feature",
         3,
         3,
         phase,
-        (environment, args) -> {
-          final var actual = feature(environment, args.get(0), args.get(1));
-          return actual != null && actual.equals(environment.resolve(args.get(2)));
-        });
+        new Featural(
+            Set.of(0),
+            (environment, args) -> {
+              final var actual = feature(environment, args.get(0), args.get(1));
+              return actual != null
+                  && !(actual instanceof Variable)
+                  && actual.equals(environment.resolve(args.get(2)));
+            }));
     builder.add(
         "feature_eq",
         4,
         4,
         phase,
-        (environment, args) -> {
-          final var first = feature(environment, args.get(0), args.get(1));
-          return first != null && first.equals(feature(environment, args.get(2), args.get(3)));
-        });
+        new Featural(
+            Set.of(0, 2),
+            (environment, args) -> {
+              final var first = feature(environment, args.get(0), args.get(1));
+              return first != null
+                  && !(first instanceof Variable)
+                  && first.equals(feature(environment, args.get(2), args.get(3)));
+            }));
     builder.add(
         "equals",
         2,
@@ -99,28 +105,37 @@ final class Builtins {
         1,
         1,
         phase,
-        (environment, args) -> environment.resolve(args.getFirst()) instanceof StringConstant);
+        new Featural(
+            Set.of(0),
+            (environment, args) -> environment.resolve(args.getFirst()) instanceof StringConstant));
     builder.add(
         "is_number",
         1,
         1,
         phase,
-        (environment, args) -> environment.resolve(args.getFirst()) instanceof NumericConstant);
+        new Featural(
+            Set.of(0),
+            (environment, args) ->
+                environment.resolve(args.getFirst()) instanceof NumericConstant));
     builder.add(
         "is_structure",
         1,
         1,
         phase,
-        (environment, args) -> environment.resolve(args.getFirst()) instanceof Structure);
+        new Featural(
+            Set.of(0),
+            (environment, args) -> environment.resolve(args.getFirst()) instanceof Structure));
     builder.add(
         "is_bound",
         1,
         1,
         phase,
-        (environment, args) -> {
-          final var value = environment.resolve(args.getFirst());
-          return value != null && !(value instanceof Variable);
-        });
+        new Featural(
+            Set.of(0),
+            (environment, args) -> {
+              final var value = environment.resolve(args.getFirst());
+              return value != null && !(value instanceof Variable);
+            }));
     builder.add("starts_with", 2, 2, phase, strings(String::startsWith));
     builder.add("ends_with", 2, 2, phase, strings(String::endsWith));
     builder.add("contains", 2, 2, phase, strings(String::contains));
@@ -143,7 +158,7 @@ final class Builtins {
         1,
         1,
         phase,
-        string(text -> !text.isEmpty() && Character.isUpperCase(text.charAt(0))));
+        string(text -> !text.isEmpty() && Character.isUpperCase(text.codePointAt(0))));
     builder.add("lt", 2, 2, phase, numbers(comparison -> comparison < 0));
     builder.add("le", 2, 2, phase, numbers(comparison -> comparison <= 0));
     builder.add("gt", 2, 2, phase, numbers(comparison -> comparison > 0));
@@ -156,7 +171,7 @@ final class Builtins {
         1,
         positional,
         (environment, args) -> {
-          final var position = position(args.getFirst());
+          final var position = position(environment.resolve(args.getFirst()));
           return position >= 0 && at(environment, position);
         });
     builder.add(
@@ -191,9 +206,13 @@ final class Builtins {
             instanceof Result.Success<Unification<Value>, ErrorDetails>;
   }
 
-  /** Value equality, except that a labelled constituent and a string compare by text (S-C9). */
+  /**
+   * Value equality, except that a labelled constituent and a string compare by text (S-C9), and an
+   * unbound variable is equal to nothing (S-C11).
+   */
   private static boolean same(final Value first, final Value second) {
     return switch (first) {
+      case Variable variable -> false;
       case Binding binding when second instanceof StringConstant ->
           binding.text().equals(second.text());
       case StringConstant constant when second instanceof Binding binding ->
@@ -240,10 +259,10 @@ final class Builtins {
     };
   }
 
-  /** A predicate over the exact comparison of two numbers; false unless both are numbers. */
   /**
-   * A comparison of two numbers (S-F4). As in IEEE 754, a comparison with NaN is false and the
-   * infinities order below and above every finite value; finite values compare exactly.
+   * A comparison of two numbers, false unless both are numbers (S-F4). As in IEEE 754, a comparison
+   * with NaN is false and the infinities order below and above every finite value; finite values
+   * compare exactly.
    */
   private static Predicates.Check numbers(final IntPredicate test) {
     return (environment, args) ->
@@ -267,16 +286,34 @@ final class Builtins {
         : BigDecimal.valueOf(number.asLong());
   }
 
+  /**
+   * A check whose result does not depend on the text of a constituent given as one of {@code
+   * arguments}, counted from 0.
+   */
+  record Featural(Set<Integer> arguments, Predicates.Check check) implements Predicates.Check {
+    @Override
+    public boolean test(final Environment environment, final List<Value> args) {
+      return check.test(environment, args);
+    }
+  }
+
+  /** How many compiled patterns are cached. */
+  static int cached() {
+    return CACHE.size();
+  }
+
   private static boolean matches(final String text, final String pattern) {
     var compiled = CACHE.get(pattern);
     if (compiled == null) {
-      // Compiled outside the cache's lock, so other threads only wait for map operations. A
-      // pattern outside the portable subset never matches (S-L7).
+      // A pattern outside the portable subset never matches (S-L7).
       if (!(Patterns.compile(pattern) instanceof Result.Success<Pattern, ErrorDetails>(var java))) {
         return false;
       }
       compiled = java;
-      CACHE.putIfAbsent(pattern, compiled);
+      if (CACHE.size() >= PATTERNS) {
+        CACHE.clear();
+      }
+      CACHE.put(pattern, compiled);
     }
     return compiled.matcher(text).matches();
   }

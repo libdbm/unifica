@@ -23,12 +23,34 @@ final class ForestSelector {
    */
   private final Map<State, List<Best>> memo = new IdentityHashMap<>();
 
+  /** Results for states on a cycle, each with the condition under which it holds. */
+  private final Map<State, List<Resolved>> cyclic = new IdentityHashMap<>();
+
+  /**
+   * The most work spent on results that hold only under a condition. Their number can be
+   * exponential in the size of a cycle, so past this the derivations on cycles are limited to those
+   * that {@link #order} allows.
+   */
+  static final int WORK = 2_000_000;
+
+  private int work;
+
+  /**
+   * Null until {@link #WORK} is spent. Then the place of each state on a cycle in an order in which
+   * every state has a derivation from earlier ones, and only such derivations are considered.
+   */
+  private Map<State, Integer> order;
+
+  /** The cycle, if any, that each state is on, set with {@link #order}. */
+  private final Map<State, Integer> cycles = new IdentityHashMap<>();
+
   /** States whose best derivation is being resolved, to skip cyclic derivations. */
   private final Set<State> active = Collections.newSetFromMap(new IdentityHashMap<>());
 
   private final BooleanSupplier halted;
   private final BooleanSupplier grow;
   private final Graph graph;
+  private final boolean grouped;
 
   /** Each token's place in the full S-P3 token order, computed on first use. */
   private Map<Edge, Long> ranks;
@@ -44,11 +66,18 @@ final class ForestSelector {
 
   /**
    * @param graph the token graph the derivations were parsed from
+   * @param grouped true if the grammar has groups or repetition; without them a production fixes
+   *     which element each child fills, so positions need no comparison
    * @param halted true when the parse must stop; checked as selection and tree building proceed
    * @param grow counts one tree node; false when the tree limit is exceeded
    */
-  ForestSelector(final Graph graph, final BooleanSupplier halted, final BooleanSupplier grow) {
+  ForestSelector(
+      final Graph graph,
+      final boolean grouped,
+      final BooleanSupplier halted,
+      final BooleanSupplier grow) {
     this.graph = graph;
+    this.grouped = grouped;
     this.halted = halted;
     this.grow = grow;
   }
@@ -61,14 +90,17 @@ final class ForestSelector {
 
   /**
    * Pre-order productions first, then constituent ends, then token categories and state stacks
-   * (S-P3), but not the last rule.
+   * (S-P3), then the positions of the elements filled, but not the last rule.
    */
   private static int coarse(final Best a, final Best b) {
     var result = a.productions().compareTo(b.productions());
     if (result == 0) {
       result = a.ends().compareTo(b.ends());
     }
-    return result != 0 ? result : a.classes().compareTo(b.classes());
+    if (result == 0) {
+      result = a.classes().compareTo(b.classes());
+    }
+    return result != 0 ? result : a.positions().compareTo(b.positions());
   }
 
   /**
@@ -157,8 +189,10 @@ final class ForestSelector {
    * #OPEN} if a continuation decides. {@code last} is set when only the last S-P3 rule decides.
    */
   private static int dominance(final Best a, final Best b, final boolean[] last) {
-    final var mine = new Sequence[] {a.productions(), a.ends(), a.classes(), a.tokens()};
-    final var theirs = new Sequence[] {b.productions(), b.ends(), b.classes(), b.tokens()};
+    final var mine =
+        new Sequence[] {a.productions(), a.ends(), a.classes(), a.positions(), a.tokens()};
+    final var theirs =
+        new Sequence[] {b.productions(), b.ends(), b.classes(), b.positions(), b.tokens()};
     for (var i = 0; i < mine.length; i++) {
       final var result = mine[i].differ(theirs[i]);
       if (result != 0) {
@@ -260,52 +294,95 @@ final class ForestSelector {
    * which is safe because a cyclic derivation is never cheaper (S-P9). An explicit stack replaces
    * recursion, visiting links and their parts in the same order, so deep derivations cannot exhaust
    * the stack.
+   *
+   * <p>A result found while a link was skipped depends on the states then active: resolved from
+   * elsewhere in the cycle, the same state has other derivations. Such a result is kept with that
+   * condition ({@link Resolved}) and reused only where it holds.
+   *
+   * <p>If that takes too much work, the result is still a derivation that covers the same input at
+   * the same penalty, but S-P3 can prefer another, and the result can miss that it is ambiguous.
    */
   List<Best> candidates(final State state) {
-    final var known = memo.get(state);
+    if (order == null) {
+      final var exact = search(state);
+      if (exact != null) {
+        return exact;
+      }
+      active.clear();
+      cyclic.clear();
+      order = new IdentityHashMap<>();
+    }
+    arrange(state);
+    return search(state);
+  }
+
+  /** The candidates of {@code state}, or null when {@link #WORK} runs out. */
+  private List<Best> search(final State state) {
+    final var known = resolved(state);
     if (known != null) {
-      return known;
+      return known.candidates();
     }
     final var stack = new ArrayDeque<Selection>();
     active.add(state);
     stack.push(new Selection(state));
-    while (!stack.isEmpty()) {
+    while (true) {
       if (halted.getAsBoolean()) {
         throw new Exhausted();
+      }
+      if (order == null && work > WORK) {
+        return null;
       }
       final var frame = stack.peek();
       if (frame.index == frame.state.links.size()) {
         stack.pop();
         active.remove(frame.state);
-        memo.put(frame.state, frame.pool.isEmpty() ? List.of(Best.EMPTY) : frame.pool);
+        final var result = frame.finish();
+        if (result.unconditional()) {
+          memo.put(frame.state, result.candidates());
+        } else {
+          cyclic.computeIfAbsent(frame.state, key -> new ArrayList<>()).add(result);
+          work += result.visited().size() + result.skipped().size();
+        }
+        if (stack.isEmpty()) {
+          return result.candidates();
+        }
+        stack.peek().accept(result);
         continue;
       }
       final var link = frame.state.links.get(frame.index);
-      if (active.contains(link.previous())
-          || link.child() instanceof State constituent && active.contains(constituent)) {
-        frame.index++;
+      if (order != null && !allowed(frame.state, link)) {
+        frame.advance();
         continue;
       }
-      final var previous = memo.get(link.previous());
-      if (previous == null) {
-        active.add(link.previous());
-        stack.push(new Selection(link.previous()));
+      if (active.contains(link.previous())) {
+        frame.skip(link.previous());
         continue;
       }
+      if (link.child() instanceof State constituent && active.contains(constituent)) {
+        frame.skip(constituent);
+        continue;
+      }
+      if (frame.previous == null && !resolve(link.previous(), frame, stack)) {
+        continue;
+      }
+      final var previous = frame.previous;
       switch (link.child()) {
         case State constituent -> {
-          final var inner = memo.get(constituent);
-          if (inner == null) {
-            active.add(constituent);
-            stack.push(new Selection(constituent));
+          if (frame.inner == null && !resolve(constituent, frame, stack)) {
             continue;
+          }
+          final var inner = frame.inner;
+          if (!previous.isEmpty() && !inner.isEmpty()) {
+            frame.derivations++;
           }
           for (final var before : previous) {
             var productions = before.productions();
             var ends = before.ends();
+            var positions = before.positions();
             if (!constituent.production.auxiliary()) {
               productions = productions.then(constituent.production.id());
               ends = ends.then(constituent.end.offset());
+              positions = place(positions, link);
             }
             for (final var child : inner) {
               offer(
@@ -317,14 +394,20 @@ final class ForestSelector {
                       productions.then(child.productions()),
                       ends.then(child.ends()),
                       before.classes().then(child.classes()),
+                      positions.then(child.positions()),
                       before.tokens().then(child.tokens()),
-                      before.tied() || child.tied()));
+                      before.tied() || child.tied(),
+                      false,
+                      before.ambiguous() || child.ambiguous()));
             }
           }
         }
         case Child.Token(var edge) -> {
           if (ranks == null) {
             rank();
+          }
+          if (!previous.isEmpty()) {
+            frame.derivations++;
           }
           for (final var before : previous) {
             offer(
@@ -336,36 +419,160 @@ final class ForestSelector {
                     before.productions(),
                     before.ends().then(edge.end()),
                     before.classes().then(classes.get(edge)),
+                    place(before.positions(), link),
                     before.tokens().then(ranks.get(edge)),
-                    before.tied()));
+                    before.tied(),
+                    false,
+                    before.ambiguous()));
           }
         }
       }
-      frame.index++;
+      frame.advance();
     }
-    return memo.get(state);
+  }
+
+  /** {@code positions} followed by that of the element that {@code link}'s child fills (S-P3). */
+  private Sequence place(final Sequence positions, final State.Link link) {
+    final var previous = link.previous();
+    return grouped ? positions.then(previous.production.positions().get(previous.dot)) : positions;
+  }
+
+  /**
+   * Gives {@code frame} the result for a part of its link if one is known, or else pushes the part
+   * to be resolved and returns false.
+   */
+  private boolean resolve(
+      final State part, final Selection frame, final ArrayDeque<Selection> stack) {
+    final var known = resolved(part);
+    if (known != null) {
+      frame.accept(known);
+      return true;
+    }
+    active.add(part);
+    stack.push(new Selection(part));
+    return false;
+  }
+
+  /** Whether {@code link} builds {@code state} only from parts that come before it. */
+  private boolean allowed(final State state, final State.Link link) {
+    return before(link.previous(), state)
+        && !(link.child() instanceof State constituent && !before(constituent, state));
+  }
+
+  private boolean before(final State part, final State state) {
+    return !cycles.get(part).equals(cycles.get(state)) || order.get(part) < order.get(state);
+  }
+
+  private static List<State> parts(final State.Link link) {
+    return link.child() instanceof State constituent
+        ? List.of(link.previous(), constituent)
+        : List.of(link.previous());
+  }
+
+  /**
+   * Finds the cycles among the states that {@code root} is built from (Tarjan's strongly connected
+   * components, with an explicit stack) and orders the states of each.
+   */
+  private void arrange(final State root) {
+    if (cycles.containsKey(root)) {
+      return;
+    }
+    final var numbers = new IdentityHashMap<State, Integer>();
+    final var lows = new IdentityHashMap<State, Integer>();
+    final var open = new ArrayDeque<State>();
+    final var stack = new ArrayDeque<State>();
+    final var pending = new IdentityHashMap<State, Iterator<State>>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      if (halted.getAsBoolean()) {
+        throw new Exhausted();
+      }
+      final var state = stack.peek();
+      if (!numbers.containsKey(state)) {
+        numbers.put(state, numbers.size());
+        lows.put(state, numbers.get(state));
+        open.push(state);
+        pending.put(state, state.links.stream().flatMap(link -> parts(link).stream()).iterator());
+      }
+      final var parts = pending.get(state);
+      if (parts.hasNext()) {
+        final var part = parts.next();
+        if (!numbers.containsKey(part) && !cycles.containsKey(part)) {
+          stack.push(part);
+        } else if (!cycles.containsKey(part)) {
+          lows.merge(state, numbers.get(part), Math::min);
+        }
+        continue;
+      }
+      stack.pop();
+      if (!stack.isEmpty()) {
+        lows.merge(stack.peek(), lows.get(state), Math::min);
+      }
+      if (lows.get(state).equals(numbers.get(state))) {
+        final var members = new ArrayList<State>();
+        final var number = cycles.size();
+        do {
+          members.add(open.peek());
+          cycles.put(open.peek(), number);
+        } while (open.pop() != state);
+        sort(members);
+      }
+    }
+  }
+
+  /** Orders the states of one cycle, each after all the parts of one of its links. */
+  private void sort(final List<State> members) {
+    final var waiting = new IdentityHashMap<State, List<Wait>>();
+    final var ready = new ArrayDeque<State>();
+    final var inside = Collections.<State>newSetFromMap(new IdentityHashMap<>());
+    inside.addAll(members);
+    for (final var state : members) {
+      if (state.links.isEmpty()) {
+        ready.add(state);
+      }
+      for (final var link : state.links) {
+        final var inner = parts(link).stream().filter(inside::contains).toList();
+        final var wait = new Wait(state, inner.size());
+        inner.forEach(part -> waiting.computeIfAbsent(part, key -> new ArrayList<>()).add(wait));
+        if (inner.isEmpty()) {
+          ready.add(state);
+        }
+      }
+    }
+    while (!ready.isEmpty()) {
+      final var state = ready.remove();
+      if (order.putIfAbsent(state, order.size()) != null) {
+        continue;
+      }
+      for (final var wait : waiting.getOrDefault(state, List.of())) {
+        if (--wait.count == 0) {
+          ready.add(wait.state);
+        }
+      }
+    }
+  }
+
+  /** The known result for {@code state} that holds for the active states, or {@code null}. */
+  private Resolved resolved(final State state) {
+    final var known = memo.get(state);
+    if (known != null) {
+      return new Resolved(known, Set.of(), Set.of());
+    }
+    for (final var candidate : cyclic.getOrDefault(state, List.of())) {
+      work++;
+      if (active.containsAll(candidate.skipped())
+          && Collections.disjoint(candidate.visited(), active)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   /**
    * True if any state on the chosen derivation has more than one equally cheap derivation (S-P4).
    */
-  boolean ambiguous(final State state) {
-    final var stack = new ArrayDeque<Derivation>();
-    stack.push(new Derivation(state, selected));
-    while (!stack.isEmpty()) {
-      final var current = stack.pop();
-      if (current.state().links.size() > 1) {
-        return true;
-      }
-      final var link = current.best().link();
-      if (link != null) {
-        stack.push(new Derivation(link.previous(), current.best().previous()));
-        if (link.child() instanceof State constituent) {
-          stack.push(new Derivation(constituent, current.best().inner()));
-        }
-      }
-    }
-    return false;
+  boolean ambiguous() {
+    return selected.ambiguous();
   }
 
   /**
@@ -380,12 +587,23 @@ final class ForestSelector {
     final var stack = new ArrayDeque<Visit>();
     stack.push(new Visit(chosen, selected, chosen));
     final var seen = new HashSet<String>();
+    // A part is visited once for each owner that its ties would be attributed to.
+    final var visited = new IdentityHashMap<Best, Set<State>>();
     while (!stack.isEmpty()) {
+      if (halted.getAsBoolean()) {
+        throw new Exhausted();
+      }
       final var visit = stack.pop();
       final var state = visit.state();
       final var best = visit.best();
+      if (!best.ambiguous()
+          || !visited
+              .computeIfAbsent(best, key -> Collections.newSetFromMap(new IdentityHashMap<>()))
+              .add(visit.owner())) {
+        continue;
+      }
       final var owner = state.production.auxiliary() ? visit.owner() : state;
-      if (state.links.size() > 1 && state.complete() && owner.production != root) {
+      if (best.several() && state.complete() && owner.production != root) {
         final var start = owner.start >= 0 ? owner.start : owner.origin.offset();
         if (seen.add(owner.symbol() + "@" + start + ":" + owner.end.offset())) {
           report.accept(
@@ -453,7 +671,9 @@ final class ForestSelector {
   /**
    * A candidate derivation of a state: its last link, the derivations it extends (of the link's
    * previous state, and of its child constituent, if any) and the keys that order derivations
-   * (S-P3).
+   * (S-P3). {@code tied} is true if only the last S-P3 rule chose it, and {@code several} if the
+   * state has more than one link that yields a derivation (S-P4). {@code ambiguous} is true if that
+   * holds for this state or any part of the derivation.
    */
   private record Best(
       State.Link link,
@@ -462,8 +682,11 @@ final class ForestSelector {
       Sequence productions,
       Sequence ends,
       Sequence classes,
+      Sequence positions,
       Sequence tokens,
-      boolean tied) {
+      boolean tied,
+      boolean several,
+      boolean ambiguous) {
     private static final Best EMPTY =
         new Best(
             null,
@@ -473,28 +696,127 @@ final class ForestSelector {
             Sequence.EMPTY,
             Sequence.EMPTY,
             Sequence.EMPTY,
+            Sequence.EMPTY,
+            false,
+            false,
             false);
 
     /** This derivation, marked as chosen by the last S-P3 rule. */
     private Best tie() {
-      return new Best(link, previous, inner, productions, ends, classes, tokens, true);
+      return new Best(
+          link,
+          previous,
+          inner,
+          productions,
+          ends,
+          classes,
+          positions,
+          tokens,
+          true,
+          several,
+          ambiguous);
+    }
+
+    /** This derivation, marked as one of several packed derivations of its state. */
+    private Best packed() {
+      return new Best(
+          link, previous, inner, productions, ends, classes, positions, tokens, tied, true, true);
     }
   }
 
-  /** A state on a derivation, with the candidate chosen for it. */
-  private record Derivation(State state, Best best) {}
+  /** A link of {@code state} with {@code count} parts on the same cycle not yet ordered. */
+  private static final class Wait {
+    private final State state;
+    private int count;
+
+    Wait(final State state, final int count) {
+      this.state = state;
+      this.count = count;
+    }
+  }
 
   /** A state on a derivation, its chosen candidate, and the nearest real symbol above it. */
   private record Visit(State state, Best best, State owner) {}
 
-  /** A state whose candidates are being collected: the next link and the candidates so far. */
+  /**
+   * The candidates of a state, and when they hold: resolving the state again gives the same result
+   * if every state in {@code skipped} is active and none in {@code visited} is.
+   *
+   * @param candidates the candidates; none if every link was skipped
+   * @param skipped the active states that a skipped link led back to
+   * @param visited the states on a cycle that were resolved on the way, including this one; empty
+   *     if no link was skipped, and then the result always holds
+   */
+  private record Resolved(List<Best> candidates, Set<State> skipped, Set<State> visited) {
+    boolean unconditional() {
+      return visited.isEmpty();
+    }
+  }
+
+  /**
+   * A state whose candidates are being collected: the next link, the results resolved for that
+   * link's parts so far, and the candidates so far.
+   */
   private static final class Selection {
     private final State state;
-    private int index;
     private final List<Best> pool = new ArrayList<>();
+    private Set<State> skipped = Set.of();
+    private Set<State> visited = Set.of();
+    private int index;
+    private List<Best> previous;
+    private List<Best> inner;
+
+    /** The links that yielded a derivation. */
+    private int derivations;
 
     Selection(final State state) {
       this.state = state;
+    }
+
+    private static Set<State> union(final Set<State> first, final Set<State> second) {
+      final Set<State> union = Collections.newSetFromMap(new IdentityHashMap<>());
+      union.addAll(first);
+      union.addAll(second);
+      return union;
+    }
+
+    void advance() {
+      index++;
+      previous = null;
+      inner = null;
+    }
+
+    /** Skips the current link, which leads back to {@code target}. */
+    void skip(final State target) {
+      skipped = union(skipped, Set.of(target));
+      advance();
+    }
+
+    /** Takes the result of the next part of the current link. */
+    void accept(final Resolved result) {
+      // With nothing skipped above it, the result's cycle does not reach this state.
+      if (!result.skipped().isEmpty()) {
+        skipped = union(skipped, result.skipped());
+        visited = union(visited, result.visited());
+      }
+      if (previous == null) {
+        previous = result.candidates();
+      } else {
+        inner = result.candidates();
+      }
+    }
+
+    Resolved finish() {
+      if (state.links.isEmpty()) {
+        return new Resolved(List.of(Best.EMPTY), Set.of(), Set.of());
+      }
+      final var candidates =
+          derivations > 1 ? pool.stream().map(Best::packed).toList() : List.copyOf(pool);
+      if (skipped.isEmpty()) {
+        return new Resolved(candidates, Set.of(), Set.of());
+      }
+      skipped.remove(state);
+      return new Resolved(candidates, skipped, union(visited, Set.of(state)));
     }
   }
 

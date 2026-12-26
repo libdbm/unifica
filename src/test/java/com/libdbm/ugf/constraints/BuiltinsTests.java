@@ -708,4 +708,12 @@ class BuiltinsTests {
       assertFalse(eval("nonexistent").passed());
     }
   }
+
+  @Test
+  void testPatternCacheBounded() {
+    for (var i = 0; i < 1_000; i++) {
+      assertTrue(eval("matches", StringConstant.of("a" + i), StringConstant.of("a" + i)).passed());
+      assertTrue(Builtins.cached() <= 256, "cached " + Builtins.cached());
+    }
+  }
 }

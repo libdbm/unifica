@@ -55,19 +55,19 @@ public record Token(String text, Structure features, int start, int end, String 
     return value instanceof StringConstant(String v) ? v : defaultValue;
   }
 
-  public boolean bool(final String key, boolean defaultValue) {
+  public boolean bool(final String key, final boolean defaultValue) {
     final var value = features.get(key);
     return value instanceof BooleanConstant(boolean v) ? v : defaultValue;
   }
 
-  public long integer(final String key, long defaultValue) {
+  public long integer(final String key, final long defaultValue) {
     final var value = features.get(key);
     return value instanceof NumericConstant(Number v, boolean floating)
         ? v.longValue()
         : defaultValue;
   }
 
-  public double floating(final String key, double defaultValue) {
+  public double floating(final String key, final double defaultValue) {
     final var value = features.get(key);
     return value instanceof NumericConstant(Number v, boolean floating)
         ? v.doubleValue()
@@ -107,6 +107,7 @@ public record Token(String text, Structure features, int start, int end, String 
     private final int start;
     private final int end;
     private Structure.Builder features;
+    private String category;
 
     private Builder(final String text, final int start, final int end) {
       this.text = text;
@@ -125,8 +126,14 @@ public record Token(String text, Structure features, int start, int end, String 
       return this;
     }
 
+    /** Sets the category that lets the token fill a grammar symbol of that name (S-L6). */
+    public Builder category(final String category) {
+      this.category = category;
+      return this;
+    }
+
     public Token build() {
-      return new Token(text, features.build(), start, end);
+      return new Token(text, features.build(), start, end, category);
     }
   }
 }

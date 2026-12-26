@@ -28,11 +28,17 @@ public record Stop(String resource, long observed, long allowed, String message)
   /** Nodes of the selected tree ({@link Limits#tree()}). */
   public static final String TREE = "tree";
 
+  /** Bytes for the token positions of the graph's nodes ({@link Limits#positions()}). */
+  public static final String POSITIONS = "positions";
+
   /** The parse took longer than {@link Limits#deadline()}. */
   public static final String DEADLINE = "deadline";
 
   /** A penalty sum overflowed 64 bits (S-C10). */
   public static final String PENALTY = "penalty";
+
+  /** A constituent's text, built from caller tokens, is longer than a string can be (S-L6). */
+  public static final String TEXT = "text";
 
   /** The lexer could not build the token graph. */
   public static final String LEXER = "lexer";

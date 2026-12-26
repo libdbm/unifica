@@ -8,7 +8,7 @@ import com.libdbm.ugf.compiler.Element;
 import com.libdbm.ugf.compiler.Production;
 import com.libdbm.ugf.constraints.Environment;
 import com.libdbm.ugf.constraints.Evaluator;
-import com.libdbm.ugf.constraints.Expression;
+import com.libdbm.ugf.constraints.Label;
 import com.libdbm.ugf.constraints.Predicates;
 import com.libdbm.ugf.features.*;
 import com.libdbm.ugf.grammar.Grammar;
@@ -81,22 +81,8 @@ public final class GrammarGenerator {
     return new Builder(grammar);
   }
 
-  /** True if {@code expression} calls any predicate in {@code names}. */
-  private static boolean calls(final Expression expression, final Set<String> names) {
-    return switch (expression) {
-      case Expression.Call call -> names.contains(call.name());
-      case Expression.And and -> and.terms().stream().anyMatch(term -> calls(term, names));
-      case Expression.Or or -> or.terms().stream().anyMatch(term -> calls(term, names));
-      case Expression.Not not -> calls(not.term(), names);
-      case Expression.Weighted weighted -> calls(weighted.term(), names);
-      case Expression.Literal literal -> false;
-    };
-  }
-
   private static Structure substitute(final Structure structure, final Bindings bindings) {
-    return Unifier.unify(structure, Structure.EMPTY, bindings)
-        .map(Unification::value)
-        .orElse(structure);
+    return (Structure) Unifier.substitute(structure, bindings);
   }
 
   /**
@@ -116,6 +102,16 @@ public final class GrammarGenerator {
               }
             });
     return values;
+  }
+
+  /** The bindings of both, which have no variable in common unless it has one value. */
+  private static Bindings join(final Bindings first, final Bindings second) {
+    if (second.isEmpty()) {
+      return first;
+    }
+    final var joined = new HashMap<>(first.values());
+    joined.putAll(second.values());
+    return new Bindings(joined);
   }
 
   /** Appends {@code suffix} to every variable, so each production use has its own (S-F5). */
@@ -202,7 +198,7 @@ public final class GrammarGenerator {
             .with(labels)
             .with(production.symbol(), self);
     for (final var expression : production.plan().required()) {
-      if (!calls(expression, deferred) && !Evaluator.truth(expression, environment)) {
+      if (!expression.calls(deferred) && !Evaluator.truth(expression, environment)) {
         return false;
       }
     }
@@ -244,8 +240,14 @@ public final class GrammarGenerator {
     record Lexeme(GrammarRule rule) implements Candidate {}
   }
 
-  /** A partial result: the tokens produced and the bindings after producing them. */
-  private record Expansion(List<String> tokens, Structure features, Bindings bindings) {}
+  /**
+   * A constituent: the tokens produced and its features.
+   *
+   * @param features the constituent's features without what its parent adds, as the parser sees
+   *     them when it evaluates constraints
+   * @param cells for an auxiliary production, what its variables share (S-G4)
+   */
+  private record Expansion(List<String> tokens, Structure features, Bindings cells) {}
 
   /**
    * Builds a generator. The vocabulary generator is created in {@link #build()} from the final
@@ -388,20 +390,24 @@ public final class GrammarGenerator {
         final int depth) {
       final var suffix = "#" + fresh++;
       final var lhs = rename(production.features(), suffix);
-      if (!(Unifier.unify(element.features(), lhs, bindings)
-          instanceof Result.Success<Unification<Structure>, ErrorDetails>(var linked))) {
+      final var given = given(element.features(), lhs, bindings);
+      if (given.isEmpty()) {
         return Optional.empty();
       }
       active.merge(production.symbol(), 1, Integer::sum);
       final var mark = characters;
       var success = false;
       try {
-        var current = linked.bindings();
+        var current = given.get();
+        // The same without what the parent supplied, which this production's constraints cannot
+        // see.
+        var own = Bindings.EMPTY;
         final var tokens = new ArrayList<String>();
-        final var labels = new HashMap<String, Value>();
+        final var labels = new HashMap<String, Label>();
         for (final var child : production.rhs()) {
           final List<String> produced;
           final Structure features;
+          var written = Structure.EMPTY;
           switch (child) {
             case Element.Symbol symbol -> {
               final var renamed =
@@ -411,9 +417,18 @@ public final class GrammarGenerator {
               if (expansion.isEmpty()) {
                 return Optional.empty();
               }
-              current = expansion.get().bindings();
+              // S-F5: later elements see the child's features, not its variables.
+              if (!(complete(renamed, expansion.get(), current)
+                      instanceof Result.Success<Unification<Structure>, ErrorDetails>(var outer)
+                  && complete(renamed, expansion.get(), own)
+                      instanceof Result.Success<Unification<Structure>, ErrorDetails>(var inner))) {
+                return Optional.empty();
+              }
+              current = outer.bindings();
+              own = inner.bindings();
               produced = expansion.get().tokens();
               features = expansion.get().features();
+              written = renamed.features();
             }
             case Element.Terminal terminal -> {
               final var token = terminal(terminal.category(), production.symbol());
@@ -433,25 +448,57 @@ public final class GrammarGenerator {
           }
           tokens.addAll(produced);
           if (child.label() != null) {
-            labels.put(child.label(), Binding.of(policy.joiner().join(produced), features));
+            labels.put(child.label(), Label.of(policy.joiner().join(produced), written, features));
           }
         }
-        final var result = substitute(lhs, current);
+        final var bound = own;
+        final var result =
+            production.auxiliary()
+                ? Unifier.link(List.of(lhs), bound)
+                : new Unifier.Linked(List.of(substitute(lhs, bound)), Bindings.EMPTY);
+        final var features = (Structure) result.values().getFirst();
+        final var resolved = new HashMap<String, Value>();
+        labels.forEach((name, label) -> resolved.put(name, label.resolve(bound)));
         if (!holds(
             production,
-            variables(current, suffix),
-            labels,
-            Binding.of(policy.joiner().join(tokens), result))) {
+            variables(bound, suffix),
+            resolved,
+            Binding.of(policy.joiner().join(tokens), features))) {
           return Optional.empty();
         }
         success = true;
-        return Optional.of(new Expansion(tokens, result, current));
+        return Optional.of(new Expansion(tokens, features, result.cells()));
       } finally {
         active.merge(production.symbol(), -1, Integer::sum);
         if (!success) {
           characters = mark;
         }
       }
+    }
+
+    /**
+     * The bindings to search a production under, or empty if no constituent of it can fill the
+     * element. They only narrow the search, since {@link #complete} decides. A variable in several
+     * places of {@code lhs} links what the parent has there, which the parser does not (S-F5). If
+     * only that fails, the search starts without the parent's features.
+     */
+    private Optional<Bindings> given(
+        final Structure written, final Structure lhs, final Bindings bindings) {
+      if (Unifier.unify(written, lhs, bindings)
+          instanceof Result.Success<Unification<Structure>, ErrorDetails>(var linked)) {
+        return Optional.of(linked.bindings());
+      }
+      final var apart =
+          (Structure) Values.rename(lhs, variable -> new Variable(variable.name() + "#" + fresh++));
+      return Unifier.unify(written, apart, bindings) instanceof Result.Success
+          ? Optional.of(Bindings.EMPTY)
+          : Optional.empty();
+    }
+
+    /** Adds a completed child to the bindings of the production that has {@code element}. */
+    private Result<Unification<Structure>, ErrorDetails> complete(
+        final Element.Symbol element, final Expansion child, final Bindings bindings) {
+      return Unifier.unify(element.features(), child.features(), join(bindings, child.cells()));
     }
 
     /** Adds a token to the current path, or reports that the sentence is already too long. */
@@ -482,7 +529,7 @@ public final class GrammarGenerator {
       if (!count(text.toString())) {
         return Optional.empty();
       }
-      return Optional.of(new Expansion(List.of(text.toString()), features, linked.bindings()));
+      return Optional.of(new Expansion(List.of(text.toString()), lhs, Bindings.EMPTY));
     }
 
     private boolean part(

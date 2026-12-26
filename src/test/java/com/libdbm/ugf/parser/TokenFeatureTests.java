@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import com.libdbm.ugf.compiler.Compiler;
 import com.libdbm.ugf.constraints.Predicates;
+import com.libdbm.ugf.features.Binding;
 import com.libdbm.ugf.features.StringConstant;
 import com.libdbm.ugf.features.Structure;
+import com.libdbm.ugf.features.Value;
+import com.libdbm.ugf.features.Variable;
 import com.libdbm.ugf.grammar.loader.UnificationGrammarParserFactory;
 import com.libdbm.ugf.lexer.TokenSource;
 import java.util.ArrayList;
@@ -111,5 +114,62 @@ class TokenFeatureTests {
 
     assertEquals(Outcome.ACCEPTED, result.outcome());
     assertEquals(new StringConstant("a"), root(result).get("k"));
+  }
+
+  private static Token token(final int start, final Structure features) {
+    return new Token("t", features, start, start + 1);
+  }
+
+  /** S-P9: states whose shared bindings carry different texts are kept apart. */
+  @Test
+  void testSharedBindingText() {
+    final var parser =
+        ParserFactory.create(
+                UnificationGrammarParserFactory.parse(
+                        "start S; S --> {TOKEN}{a: $A, b: $B} {TOKEN}{a: $A, b: $B} {TOKEN}"
+                            + " where equals($A, 'b');")
+                    .orElseThrow())
+            .orElseThrow();
+    final var variable = new Variable("v");
+    final var first = token(0, Structure.EMPTY.with("a", variable).with("b", variable));
+    final var one = token(1, Structure.EMPTY.with("a", Binding.of("a")));
+    final var other = token(1, Structure.EMPTY.with("a", Binding.of("b")));
+
+    for (final var cell : List.of(List.of(one, other), List.of(other, one))) {
+      final var cells = List.of(List.of(first), cell, List.of(token(2, Structure.EMPTY)));
+      final var graph = TokenSource.alternatives(cells).tokenize("").orElseThrow();
+
+      assertEquals(Outcome.ACCEPTED, parser.parse(graph).outcome());
+    }
+  }
+
+  /** S-C11: a feature that only the element writes is absent, also inside a caller's binding. */
+  @Test
+  void testUnsetInsideBinding() {
+    final var one = "start S; S --> {TOKEN}{f: {g: $G}}:x where !has_feature(x.f, 'g');";
+    final var two = "start S; S --> {TOKEN}{f: {h: {g: $G}}}:x where !has_feature(x.f.h, 'g');";
+    final var set = Structure.EMPTY.with("g", new StringConstant("q"));
+
+    assertEquals(Outcome.ACCEPTED, outcome(one, Binding.of("abc")));
+    assertEquals(Outcome.REJECTED, outcome(one, Binding.of("abc", set)));
+    assertEquals(
+        Outcome.ACCEPTED,
+        outcome(two, Binding.of("abc", Structure.EMPTY.with("h", Structure.EMPTY))));
+    assertEquals(Outcome.ACCEPTED, outcome(two, Structure.EMPTY.with("h", Binding.of("abc"))));
+    assertEquals(
+        Outcome.ACCEPTED,
+        outcome(two, Binding.of("abc", Structure.EMPTY.with("h", Binding.of("d")))));
+    assertEquals(
+        Outcome.REJECTED,
+        outcome(two, Binding.of("abc", Structure.EMPTY.with("h", Binding.of("d", set)))));
+  }
+
+  /** The outcome for one token whose feature {@code f} is {@code value}. */
+  private static Outcome outcome(final String source, final Value value) {
+    final var parser =
+        ParserFactory.create(UnificationGrammarParserFactory.parse(source).orElseThrow())
+            .orElseThrow();
+    final var tokens = List.of(token(0, Structure.EMPTY.with("f", value)));
+    return parser.parse(TokenSource.of(tokens).tokenize("").orElseThrow()).outcome();
   }
 }

@@ -7,10 +7,15 @@ import com.libdbm.ugf.compiler.Compiler;
 import com.libdbm.ugf.constraints.Predicates;
 import com.libdbm.ugf.features.Structure;
 import com.libdbm.ugf.grammar.loader.UnificationGrammarParserFactory;
+import com.libdbm.ugf.lexer.Edge;
+import com.libdbm.ugf.lexer.Graph;
+import com.libdbm.ugf.lexer.Node;
 import com.libdbm.ugf.lexer.TokenSource;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -389,5 +394,69 @@ class OptionsTests {
         assertThrows(IllegalStateException.class, () -> Parser.of(compiled).parse("a"));
 
     assertEquals("broken predicate", thrown.getMessage());
+  }
+
+  /** Alternatives of one and two tokens at each of 1,000 offsets, which reach many positions. */
+  private static Graph branches() {
+    final var nodes = new ArrayList<Node>();
+    for (var index = 0; index <= 1_000; index++) {
+      nodes.add(new Node(index, index, List.of("DEFAULT")));
+    }
+    final var outgoing = new ArrayList<List<Edge>>();
+    var id = 0;
+    for (var from = 0; from <= 1_000; from++) {
+      final var edges = new ArrayList<Edge>();
+      for (var to = from + 1; to <= Math.min(from + 2, 1_000); to++) {
+        edges.add(
+            new Edge(id++, nodes.get(from), nodes.get(to), from, "k", "K", Structure.EMPTY, 0));
+      }
+      outgoing.add(edges);
+    }
+    return new Graph(nodes, outgoing, Set.of(1_000));
+  }
+
+  /** The memory for token positions is limited, and the limit can be changed or removed. */
+  @Test
+  void testPositionLimit() {
+    final var compiled = compile("start S; S --> {TOKEN} where at_start();");
+    final var graph = branches();
+    final var stopped =
+        Parser.of(compiled, new Options(Limits.NONE.positions(10_000), ParseObserver.NOOP, false))
+            .parse(graph);
+
+    assertEquals(Outcome.LIMIT, stopped.outcome());
+    assertEquals(Stop.POSITIONS, stopped.stop().resource());
+    assertEquals(10_000, stopped.stop().allowed());
+    final var needed = stopped.stop().observed();
+    for (final var limit : List.of(0L, needed)) {
+      final var options = new Options(Limits.NONE.positions(limit), ParseObserver.NOOP, false);
+      assertEquals(Outcome.REJECTED, Parser.of(compiled, options).parse(graph).outcome());
+    }
+    final var under = new Options(Limits.NONE.positions(needed - 1), ParseObserver.NOOP, false);
+    assertEquals(Outcome.LIMIT, Parser.of(compiled, under).parse(graph).outcome());
+  }
+
+  /** The limit is 256 MB unless one is given, and other limits leave it as it is. */
+  @Test
+  void testPositionDefault() {
+    final var megabytes = 256L * 1024 * 1024;
+
+    assertEquals(megabytes, Limits.DEFAULT.positions());
+    assertEquals(megabytes, new Limits(0, 0, 0, 0, 0, 0, 0, Duration.ZERO).positions());
+    assertEquals(0, Limits.NONE.positions());
+    assertEquals(
+        5,
+        Limits.DEFAULT
+            .positions(5)
+            .states(1)
+            .agenda(1)
+            .links(1)
+            .nodes(1)
+            .depth(1)
+            .tree(1)
+            .diagnostics(1)
+            .deadline(Duration.ZERO)
+            .positions());
+    assertThrows(IllegalArgumentException.class, () -> Limits.NONE.positions(-1));
   }
 }

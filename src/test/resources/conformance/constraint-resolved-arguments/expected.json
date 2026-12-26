@@ -1,0 +1,57 @@
+{
+  "grammar": {
+    "ok": true
+  },
+  "inputs": [
+    {
+      "input": "a pyes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "a pno",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a iyes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "a ino",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a dyes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "a dno",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a cyes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "a cno",
+      "outcome": "rejected"
+    },
+    {
+      "input": "a oyes",
+      "outcome": "accepted",
+      "penalty": 0,
+      "ambiguous": false
+    },
+    {
+      "input": "a ono",
+      "outcome": "rejected"
+    }
+  ]
+}

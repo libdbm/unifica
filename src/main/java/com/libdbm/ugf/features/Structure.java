@@ -16,10 +16,18 @@ public final class Structure implements Value {
   public static final Structure EMPTY = new Structure(Map.of());
 
   private final Map<String, Value> features;
+  private final boolean ground;
   private int hash;
 
   private Structure(final Map<String, Value> features) {
     this.features = Collections.unmodifiableMap(new HashMap<>(features));
+    var constant = true;
+    for (final var entry : this.features.entrySet()) {
+      Objects.requireNonNull(entry.getKey(), "feature name must not be null");
+      Objects.requireNonNull(entry.getValue(), "feature value must not be null");
+      constant &= Values.ground(entry.getValue());
+    }
+    this.ground = constant;
   }
 
   public static Builder builder() {
@@ -55,7 +63,15 @@ public final class Structure implements Value {
 
   /** Returns all feature names as an unmodifiable set. */
   public Set<String> keys() {
-    return Set.copyOf(features.keySet());
+    return features.keySet();
+  }
+
+  /**
+   * True if no variable or feature path occurs anywhere in this structure, so substituting or
+   * renaming variables cannot change it.
+   */
+  boolean ground() {
+    return ground;
   }
 
   /** Returns the number of features. */
@@ -69,65 +85,40 @@ public final class Structure implements Value {
   }
 
   @Override
-  public boolean isVariable() {
-    return false;
-  }
-
-  @Override
   public boolean isAtomic() {
     return false;
   }
 
   @Override
   public String display() {
-    // Iterative so deeply nested structures cannot overflow the stack (FEA-6).
-    final var out = new StringBuilder();
-    final var stack = new ArrayDeque<Object>();
-    stack.push(this);
-    while (!stack.isEmpty()) {
-      switch (stack.pop()) {
-        case String text -> out.append(text);
-        case Structure structure when structure.features.isEmpty() -> out.append("{}");
-        case Structure structure -> {
-          final var parts = new ArrayList<Object>();
-          parts.add("{");
-          var first = true;
-          for (final var entry : structure.features.entrySet()) {
-            if (!first) {
-              parts.add(", ");
-            }
-            parts.add(entry.getKey() + ": ");
-            parts.add(entry.getValue());
-            first = false;
-          }
-          parts.add("}");
-          for (var i = parts.size() - 1; i >= 0; i--) {
-            stack.push(parts.get(i));
-          }
-        }
-        case Value value -> out.append(value.display());
-        default -> throw new IllegalStateException("unexpected display part");
-      }
-    }
-    return out.toString();
+    return Values.display(this, Integer.MAX_VALUE);
   }
 
+  /**
+   * Compares by value. Iterative, also through constituent bindings, so deeply nested structures
+   * cannot overflow the stack (FEA-6). Two parts that recur together are compared once, so
+   * structures that share parts take time polynomial in their distinct parts.
+   */
   @Override
   public boolean equals(final Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof Structure other)) return false;
-    // Iterative so deeply nested structures cannot overflow the stack (FEA-6).
-    final var stack = new ArrayDeque<Structure[]>();
-    stack.push(new Structure[] {this, other});
+    final var stack = new ArrayDeque<Unifier.Parts>();
+    stack.push(new Unifier.Parts(this, other));
+    final var entered = new HashSet<Unifier.Parts>();
     while (!stack.isEmpty()) {
       final var pair = stack.pop();
-      final var left = pair[0];
-      final var right = pair[1];
+      final var left = pair.left();
+      final var right = pair.right();
       if (left == right) {
         continue;
       }
-      if (left.features.size() != right.features.size()) {
+      if (left.features.size() != right.features.size()
+          || left.hash != 0 && right.hash != 0 && left.hash != right.hash) {
         return false;
+      }
+      if (!entered.add(pair)) {
+        continue;
       }
       for (final var entry : left.features.entrySet()) {
         final var a = entry.getValue();
@@ -136,7 +127,12 @@ public final class Structure implements Value {
           return false;
         }
         if (a instanceof Structure sa && b instanceof Structure sb) {
-          stack.push(new Structure[] {sa, sb});
+          stack.push(new Unifier.Parts(sa, sb));
+        } else if (a instanceof Binding ba && b instanceof Binding bb) {
+          if (!ba.text().equals(bb.text())) {
+            return false;
+          }
+          stack.push(new Unifier.Parts(ba.features(), bb.features()));
         } else if (!a.equals(b)) {
           return false;
         }
@@ -167,8 +163,9 @@ public final class Structure implements Value {
         }
         var ready = true;
         for (final var value : top.features.values()) {
-          if (value instanceof Structure child && child.hash == 0) {
-            stack.push(child);
+          final var child = value instanceof Binding binding ? binding.features() : value;
+          if (child instanceof Structure structure && structure.hash == 0) {
+            stack.push(structure);
             ready = false;
           }
         }

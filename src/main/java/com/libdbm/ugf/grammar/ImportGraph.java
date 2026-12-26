@@ -150,7 +150,7 @@ public final class ImportGraph {
 
     for (final var entry : adjacency.entrySet()) {
       final var module = entry.getKey();
-      final var cleanName = cleanModuleName(module);
+      final var cleanName = quote(module);
 
       // Add node with attributes
       final var grammar = grammars.get(module);
@@ -165,7 +165,7 @@ public final class ImportGraph {
 
       // Add edges
       for (final var dep : entry.getValue()) {
-        final var cleanDep = cleanModuleName(dep);
+        final var cleanDep = quote(dep);
         builder.append(String.format("  \"%s\" -> \"%s\";\n", cleanName, cleanDep));
       }
     }
@@ -264,6 +264,11 @@ public final class ImportGraph {
     // Extract just the filename without .ug extension
     final var name = path.replaceAll(".*/", "").replaceAll("\\.ug$", "");
     return name.isEmpty() ? path : name;
+  }
+
+  /** The module's name as the content of a quoted DOT string. */
+  private String quote(final String path) {
+    return cleanModuleName(path).replace("\\", "\\\\").replace("\"", "\\\"");
   }
 
   /** Get statistics about the import graph. */

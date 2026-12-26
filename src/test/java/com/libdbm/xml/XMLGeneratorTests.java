@@ -251,7 +251,7 @@ final class XMLGeneratorTests {
     final var error = assertInstanceOf(Result.Failure.class, standalone).error();
     assertTrue(((ErrorDetails) error).message().contains("does not parse"), String.valueOf(error));
 
-    final var documents = generator.generate("document", Structure.EMPTY, 10).orElse(List.of());
+    final var documents = generator.generate("document", Structure.EMPTY, 50).orElse(List.of());
     assertFalse(documents.isEmpty(), "documents should generate");
     assertTrue(
         documents.stream().anyMatch(document -> document.matches("(?s).*>[^<]+<.*")),

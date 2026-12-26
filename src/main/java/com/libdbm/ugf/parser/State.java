@@ -2,9 +2,11 @@ package com.libdbm.ugf.parser;
 
 import com.libdbm.ugf.compiler.Element;
 import com.libdbm.ugf.compiler.Production;
+import com.libdbm.ugf.constraints.Label;
 import com.libdbm.ugf.features.*;
 import com.libdbm.ugf.lexer.Node;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * A chart state: a production with a dot, spanning {@code origin} to {@code end}.
@@ -27,7 +29,7 @@ final class State implements Child {
   /** Variable bindings of this use of the production (S-F5). */
   final Bindings bindings;
 
-  final Map<String, Value> labels;
+  final Map<String, Label> labels;
 
   /** Offset of the first token consumed, or -1 while none has been. */
   final int start;
@@ -40,13 +42,28 @@ final class State implements Child {
    */
   Structure features;
 
+  /**
+   * For a complete auxiliary state, the structures that its features share through variables. Its
+   * elements stand in the enclosing production (S-G4), so what they link stays linked there.
+   */
+  Bindings cells = Bindings.EMPTY;
+
   /** Total penalty: children, tokens, and for a complete state its own constraints and cost. */
   long penalty;
 
   /** For a complete state, the penalty of its own constraints plus its production cost. */
   long own;
 
+  /**
+   * The text of the tokens consumed so far, or null where no constraint can tell derivations of
+   * equal span apart by it.
+   */
+  final Text text;
+
   boolean superseded;
+
+  /** When the state was created, to order equally cheap states on the agenda. */
+  long order;
 
   State(
       final Production production,
@@ -54,9 +71,10 @@ final class State implements Child {
       final Node origin,
       final Node end,
       final Bindings bindings,
-      final Map<String, Value> labels,
+      final Map<String, Label> labels,
       final int start,
-      final long penalty) {
+      final long penalty,
+      final Text text) {
     this.production = production;
     this.dot = dot;
     this.origin = origin;
@@ -65,26 +83,7 @@ final class State implements Child {
     this.labels = Map.copyOf(labels);
     this.start = start;
     this.penalty = penalty;
-  }
-
-  private static boolean variable(final Value value) {
-    return switch (value) {
-      case Variable variable -> true;
-      case Structure structure ->
-          structure.keys().stream().anyMatch(key -> variable(structure.get(key)));
-      case Binding binding -> variable(binding.features());
-      case null, default -> false;
-    };
-  }
-
-  /** {@code value} with renamed-apart variables numbered by first occurrence in {@code names}. */
-  private static Value rename(final Value value, final Map<String, String> names) {
-    return Values.rename(
-        value,
-        variable ->
-            variable.name().indexOf('\'') >= 0
-                ? new Variable(names.computeIfAbsent(variable.name(), key -> "'" + names.size()))
-                : variable);
+    this.text = text;
   }
 
   /**
@@ -92,25 +91,69 @@ final class State implements Child {
    * order), each value and each visible label is fully substituted, and renamed-apart variables
    * (whose names contain {@code '}) are numbered by first occurrence, which preserves which of them
    * are shared. Renamed-apart variables that no production variable or label reaches cannot affect
-   * this use of the production and are left out. With {@code canonical} false the raw bindings are
-   * compared, for testing.
+   * this use of the production and are left out. While elements remain, and in an auxiliary
+   * production, a variable that holds a structure and is reached in more than one place is numbered
+   * too, and {@link Key#cells} holds its value, since unifying one occurrence would change the
+   * others. With {@code canonical} false the raw bindings are compared, for testing.
+   *
+   * @param staggered true if constituents with this origin and end can start at different offsets,
+   *     which their text and position depend on (S-C7, S-C9)
    */
-  Key key(final boolean canonical) {
+  Key key(final boolean canonical, final boolean staggered) {
+    final var first = staggered ? start : -1;
     if (!canonical || plain()) {
-      return new Key(production.id(), dot, origin.id(), bindings.values(), labels);
+      return new Key(
+          production.id(), dot, origin.id(), first, bindings.values(), labels, null, text);
     }
-    final var names = new HashMap<String, String>();
-    final var values = new TreeMap<String, Value>();
-    for (final var name : new TreeSet<>(bindings.values().keySet())) {
-      if (name.indexOf('\'') < 0) {
-        values.put(name, rename(Unifier.substitute(bindings.get(name), bindings), names));
+    final var own = new TreeSet<>(bindings.values().keySet());
+    own.removeIf(name -> name.indexOf('\'') >= 0);
+    final var finished = complete() && !production.auxiliary();
+    // Once nothing can be added, exactly what the constraints read (S-C11).
+    final var visible = new TreeMap<String, Label>();
+    labels.forEach(
+        (name, label) ->
+            visible.put(
+                name, finished ? new Label(label.resolve(bindings), Structure.EMPTY) : label));
+    final var values = new ArrayList<Value>();
+    own.forEach(name -> values.add(new Variable(name)));
+    visible.values().forEach(label -> values.add(label.value()));
+    final var linked =
+        finished
+            ? new Unifier.Linked(
+                values.stream().map(value -> Unifier.substitute(value, bindings)).toList(),
+                Bindings.EMPTY)
+            : Unifier.link(values, bindings);
+    final var names = new ArrayList<String>();
+    final var numbers = new HashMap<String, Variable>();
+    final UnaryOperator<Variable> number =
+        variable -> {
+          final var name = variable.name();
+          if (name.indexOf('\'') < 0 && linked.cells().get(name) == null) {
+            return variable;
+          }
+          return numbers.computeIfAbsent(
+              name,
+              key -> {
+                names.add(key);
+                return new Variable("'" + (names.size() - 1));
+              });
+        };
+    final var renamed =
+        linked.values().stream().map(value -> Values.rename(value, number)).iterator();
+    final var bound = new HashMap<String, Value>();
+    own.forEach(name -> bound.put(name, renamed.next()));
+    final var read = new HashMap<String, Label>();
+    visible.forEach(
+        (name, label) -> read.put(name, new Label((Binding) renamed.next(), label.open())));
+    final var cells = linked.cells().isEmpty() ? null : new ArrayList<Value>();
+    if (cells != null) {
+      // Renaming a cell can number further variables, which then follow.
+      for (var index = 0; index < names.size(); index++) {
+        final var cell = linked.cells().get(names.get(index));
+        cells.add(cell == null ? null : Values.rename(cell, number));
       }
     }
-    final var visible = new TreeMap<String, Value>();
-    for (final var entry : new TreeMap<>(labels).entrySet()) {
-      visible.put(entry.getKey(), rename(Unifier.substitute(entry.getValue(), bindings), names));
-    }
-    return new Key(production.id(), dot, origin.id(), values, visible);
+    return new Key(production.id(), dot, origin.id(), first, bound, read, cells, text);
   }
 
   /**
@@ -122,7 +165,7 @@ final class State implements Child {
       return false;
     }
     for (final var entry : bindings.values().entrySet()) {
-      if (entry.getKey().indexOf('\'') >= 0 || variable(entry.getValue())) {
+      if (entry.getKey().indexOf('\'') >= 0 || !Values.ground(entry.getValue())) {
         return false;
       }
     }
@@ -141,13 +184,22 @@ final class State implements Child {
     return production.symbol();
   }
 
-  /** Identity for merging, within one end node. */
+  /**
+   * Identity for merging, within one end node.
+   *
+   * @param cells the values of the numbered variables, in order, if any of them holds a structure
+   *     that is reached in more than one place; null for an unbound one. Null if there is no such
+   *     structure
+   */
   record Key(
       int production,
       int dot,
       int origin,
+      int start,
       Map<String, Value> bindings,
-      Map<String, Value> labels) {}
+      Map<String, Label> labels,
+      List<Value> cells,
+      Text text) {}
 
   /**
    * One derivation of this state: {@code previous} is the state with the dot one place earlier, and

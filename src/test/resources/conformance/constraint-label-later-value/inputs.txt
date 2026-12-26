@@ -1,0 +1,7 @@
+open yes
+open no
+part yes
+part no
+other yes
+yes last
+no last

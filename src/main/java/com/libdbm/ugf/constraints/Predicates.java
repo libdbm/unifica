@@ -43,6 +43,16 @@ public final class Predicates {
   }
 
   /**
+   * Whether the result of {@code name} can depend on the text of a constituent given as argument
+   * {@code index}, counted from 0. Assumed of every predicate that is not built in.
+   */
+  public boolean reads(final String name, final int index) {
+    return !(entries.get(name) instanceof Entry entry
+        && entry.check() instanceof Builtins.Featural featural
+        && featural.arguments().contains(index));
+  }
+
+  /**
    * Evaluates a call. An unregistered name is a programming error, because compilation rejects
    * grammars that call unknown predicates.
    */

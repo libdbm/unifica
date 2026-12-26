@@ -1,0 +1,7 @@
+{
+  "rules": [
+    "S-I1",
+    "S-P3"
+  ],
+  "description": "Productions keep their place in the file when those of another symbol stand between them. Q --> 'a' 'b' is declared before P --> 'a' 'b', although P has an earlier production."
+}

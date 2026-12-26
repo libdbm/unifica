@@ -6,7 +6,7 @@
 
     <groupId>com.libdbm</groupId>
     <artifactId>unifica</artifactId>
-    <version>2.1.0</version>
+    <version>3.0.0</version>
     <packaging>jar</packaging>
 
     <name>Unifica</name>
@@ -106,7 +106,7 @@
                                 <argument>-package</argument>
                                 <argument>com.libdbm.ugf</argument>
                                 <argument>-o</argument>
-                                <argument>${project.build.directory}/generated-sources/antlr4/com/libdbm/unification
+                                <argument>${project.build.directory}/generated-sources/antlr4/com/libdbm/ugf
                                 </argument>
                             </arguments>
                         </configuration>

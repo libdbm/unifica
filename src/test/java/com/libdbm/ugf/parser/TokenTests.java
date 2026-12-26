@@ -229,4 +229,10 @@ class TokenTests {
       assertThrows(NullPointerException.class, () -> new Token("text", null, 0, 0));
     }
   }
+
+  @Test
+  void testBuilderCategory() {
+    assertEquals("NN", Token.builder("dog", 0, 3).category("NN").build().category());
+    assertNull(Token.builder("dog", 0, 3).build().category());
+  }
 }

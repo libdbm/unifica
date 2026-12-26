@@ -14,6 +14,7 @@ import com.libdbm.ugf.grammar.Grammar;
 import com.libdbm.ugf.grammar.GrammarRule;
 import com.libdbm.ugf.grammar.RuleElement;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -48,8 +49,10 @@ public final class Compiler {
   private final List<Lexeme> lexemes = new ArrayList<>();
   private final Map<String, Lexeme> anonymous = new HashMap<>();
   private final List<Production> productions = new ArrayList<>();
-  private final Map<RuleElement, String> auxiliaries = new HashMap<>();
   private int counter;
+
+  /** The position of the next element of the production being lowered (S-P3). */
+  private int position;
 
   private Compiler(final Grammar grammar, final Predicates predicates) {
     this.grammar = grammar;
@@ -139,16 +142,16 @@ public final class Compiler {
   }
 
   private Result<Compiled, ErrorDetails> run() {
-    for (final var rules : grammar.rules().values()) {
-      for (final var rule : rules) {
-        final var plan = plan(rule);
-        if (rule.kind() == GrammarRule.Kind.LEXICAL) {
-          lexeme(rule, plan);
-        } else {
-          production(rule, plan);
-        }
+    for (final var rule : grammar.declarations()) {
+      final var plan = plan(rule);
+      if (rule.kind() == GrammarRule.Kind.LEXICAL) {
+        lexeme(rule, plan);
+      } else {
+        production(rule, plan);
       }
     }
+    final var nullable = nullable();
+    associate(nullable);
     final var index = new LinkedHashMap<String, List<Production>>();
     for (final var production : productions) {
       index.computeIfAbsent(production.symbol(), symbol -> new ArrayList<>()).add(production);
@@ -174,7 +177,7 @@ public final class Compiler {
             productions,
             predicates,
             whitespace,
-            nullable(),
+            nullable,
             index,
             categories,
             grammar.skips()));
@@ -335,22 +338,58 @@ public final class Compiler {
   }
 
   private void production(final GrammarRule rule, final Plan plan) {
-    final var rhs = new ArrayList<Element>();
-    for (final var element : rule.rhs()) {
-      rhs.add(element(rule.lhs().symbol(), element));
-    }
+    position = 0;
+    final var rhs = parts(rule.lhs().symbol(), rule.rhs());
     add(rule.lhs().symbol(), rule.lhs().features(), rhs, plan, rule.cost(), false);
   }
 
   private void add(
       final String symbol,
       final Structure features,
-      final List<Element> rhs,
+      final List<Part> rhs,
       final Plan plan,
       final long cost,
       final boolean auxiliary) {
     productions.add(
-        new Production(productions.size(), symbol, features, rhs, plan, cost, auxiliary));
+        new Production(
+            productions.size(),
+            symbol,
+            features,
+            rhs.stream().map(Part::element).toList(),
+            rhs.stream().map(Part::position).toList(),
+            plan,
+            cost,
+            auxiliary));
+  }
+
+  /** Lowers elements in written order, giving each its position. */
+  private List<Part> parts(final String symbol, final List<RuleElement> elements) {
+    final var parts = new ArrayList<Part>();
+    for (final var element : elements) {
+      parts.add(part(symbol, element));
+    }
+    return parts;
+  }
+
+  private Part part(final String symbol, final RuleElement element) {
+    final var start = position;
+    final var lowered = element(symbol, element);
+    if (!(element instanceof RuleElement.Repetition
+        || element instanceof RuleElement.Alternation
+        || element instanceof RuleElement.Sequence)) {
+      position++;
+    }
+    return new Part(lowered, start);
+  }
+
+  /**
+   * A new auxiliary symbol, whose productions {@code lower} adds. Equal groups never share one: a
+   * constituent of one group inside an equal group would look like a cycle (S-P9).
+   */
+  private String auxiliary(final String prefix, final Consumer<String> lower) {
+    final var name = fresh(prefix);
+    lower.accept(name);
+    return name;
   }
 
   private Element element(final String symbol, final RuleElement element) {
@@ -389,21 +428,21 @@ public final class Compiler {
 
   /** Lowers a repetition into an auxiliary symbol (CMP-5). */
   private String repeat(final String symbol, final RuleElement.Repetition repetition) {
-    final var existing = auxiliaries.get(repetition);
-    if (existing != null) {
-      return existing;
-    }
     final var suffix =
         switch (repetition.quantifier()) {
           case ONE_OR_MORE -> "_plus";
           case ZERO_OR_MORE -> "_star";
           case OPTIONAL -> "_opt";
         };
-    final var name = fresh(base(repetition.element()) + suffix + "_");
-    auxiliaries.put(repetition, name);
+    return auxiliary(
+        base(repetition.element()) + suffix + "_", name -> repeat(symbol, repetition, name));
+  }
+
+  private void repeat(
+      final String symbol, final RuleElement.Repetition repetition, final String name) {
     final var link = link(repetition);
-    final var inner = element(symbol, repetition.element());
-    final var self = new Element.Symbol(name, null, link);
+    final var inner = part(symbol, repetition.element());
+    final var self = new Part(new Element.Symbol(name, null, link), inner.position());
     switch (repetition.quantifier()) {
       case ONE_OR_MORE -> {
         add(name, link, List.of(inner, self), Plan.EMPTY, 0, true);
@@ -418,44 +457,28 @@ public final class Compiler {
         add(name, link, List.of(), Plan.EMPTY, 0, true);
       }
     }
-    return name;
   }
 
   /** Lowers an alternation into an auxiliary symbol with one production per option. */
   private String choose(final String symbol, final RuleElement.Alternation alternation) {
-    final var existing = auxiliaries.get(alternation);
-    if (existing != null) {
-      return existing;
-    }
-    final var name = fresh("alt_");
-    auxiliaries.put(alternation, name);
-    final var link = link(alternation);
-    for (final var option : alternation.options()) {
-      final var rhs =
-          option instanceof RuleElement.Sequence(List<RuleElement> elements)
-              ? elements.stream().map(inner -> element(symbol, inner)).toList()
-              : List.of(element(symbol, option));
-      add(name, link, rhs, Plan.EMPTY, 0, true);
-    }
-    return name;
+    return auxiliary(
+        "alt_",
+        name -> {
+          for (final var option : alternation.options()) {
+            final var elements =
+                option instanceof RuleElement.Sequence sequence
+                    ? sequence.elements()
+                    : List.of(option);
+            add(name, link(alternation), parts(symbol, elements), Plan.EMPTY, 0, true);
+          }
+        });
   }
 
   /** Lowers a parenthesised sequence into an auxiliary symbol with one production (S-G4). */
   private String group(final String symbol, final RuleElement.Sequence sequence) {
-    final var existing = auxiliaries.get(sequence);
-    if (existing != null) {
-      return existing;
-    }
-    final var name = fresh("seq_");
-    auxiliaries.put(sequence, name);
-    add(
-        name,
-        link(sequence),
-        sequence.elements().stream().map(inner -> element(symbol, inner)).toList(),
-        Plan.EMPTY,
-        0,
-        true);
-    return name;
+    return auxiliary(
+        "seq_",
+        name -> add(name, link(sequence), parts(symbol, sequence.elements()), Plan.EMPTY, 0, true));
   }
 
   private void validate(final Map<String, List<Production>> index, final Set<String> categories) {
@@ -514,6 +537,112 @@ public final class Compiler {
     }
   }
 
+  /**
+   * Makes each repetition {@code name --> X name} left-recursive, {@code name --> name X}, so that
+   * a list of n elements takes O(n) states instead of O(n^2). The children come out in the same
+   * order (S-P8). Three kinds of repetition keep their form. When {@code X} can be empty the two
+   * forms select different trees among ambiguous ones (S-P3). When {@code X} can derive {@code
+   * name} alone, a prefix of the list would be a constituent of its own first element, a cycle that
+   * loses derivations (S-P9). When {@code X} shares variables, the forms can accept different
+   * inputs: a completed constituent's features hold copies of the structures bound to its variables
+   * (S-F5), so which elements still share a part depends on the nesting.
+   */
+  private void associate(final Set<String> nullable) {
+    // The repetition can derive X alone, so X can derive the repetition alone if one cycle has
+    // both.
+    final var cycles = cycles(nullable);
+    for (var index = 0; index < productions.size(); index++) {
+      final var production = productions.get(index);
+      final var rhs = production.rhs();
+      if (production.auxiliary()
+          && production.features().isEmpty()
+          && rhs.size() == 2
+          && rhs.getLast() instanceof Element.Symbol self
+          && self.name().equals(production.symbol())
+          && !(rhs.getFirst() instanceof Element.Symbol element
+              && (nullable.contains(element.name())
+                  || cycles.get(production.symbol()).equals(cycles.get(element.name()))))) {
+        productions.set(
+            index,
+            new Production(
+                production.id(),
+                production.symbol(),
+                production.features(),
+                List.of(self, rhs.getFirst()),
+                production.positions().reversed(),
+                production.plan(),
+                production.cost(),
+                true));
+      }
+    }
+  }
+
+  /**
+   * A number for each symbol, equal for two symbols if each can derive the other with nothing
+   * beside it. Takes time linear in the grammar, and does not recurse.
+   */
+  private Map<String, Integer> cycles(final Set<String> nullable) {
+    final var targets = new LinkedHashMap<String, List<String>>();
+    final var sources = new HashMap<String, List<String>>();
+    for (final var production : productions) {
+      final var symbol = production.symbol();
+      final var units = units(production.rhs(), nullable);
+      targets.computeIfAbsent(symbol, ignored -> new ArrayList<>()).addAll(units);
+      units.forEach(
+          unit -> sources.computeIfAbsent(unit, ignored -> new ArrayList<>()).add(symbol));
+    }
+    // Kosaraju's algorithm: symbols in the order they are finished, then backwards from the last.
+    final var finished = new ArrayDeque<String>();
+    final var reached = new HashSet<String>();
+    final var path = new ArrayDeque<Step>();
+    for (final var symbol : targets.keySet()) {
+      if (reached.add(symbol)) {
+        path.push(new Step(symbol, targets.get(symbol).iterator()));
+      }
+      while (!path.isEmpty()) {
+        final var step = path.peek();
+        if (!step.rest().hasNext()) {
+          finished.push(path.pop().symbol());
+          continue;
+        }
+        final var next = step.rest().next();
+        if (reached.add(next)) {
+          path.push(new Step(next, targets.getOrDefault(next, List.of()).iterator()));
+        }
+      }
+    }
+    final var cycles = new HashMap<String, Integer>();
+    for (final var symbol : finished) {
+      final var pending = new ArrayDeque<>(List.of(symbol));
+      final var number = cycles.size();
+      while (!pending.isEmpty()) {
+        final var member = pending.pop();
+        if (cycles.putIfAbsent(member, number) == null) {
+          pending.addAll(sources.getOrDefault(member, List.of()));
+        }
+      }
+    }
+    return cycles;
+  }
+
+  /** A symbol on the path of the search in {@link #cycles}, and what it has yet to visit. */
+  private record Step(String symbol, Iterator<String> rest) {}
+
+  /** The symbols in {@code rhs} that can stand alone, because every other element can be empty. */
+  private static List<String> units(final List<Element> rhs, final Set<String> nullable) {
+    final var solid =
+        rhs.stream()
+            .filter(
+                element ->
+                    !(element instanceof Element.Symbol symbol && nullable.contains(symbol.name())))
+            .toList();
+    return (solid.isEmpty() ? rhs : solid.size() == 1 ? solid : List.<Element>of())
+        .stream()
+            .filter(Element.Symbol.class::isInstance)
+            .map(element -> ((Element.Symbol) element).name())
+            .toList();
+  }
+
   /** Symbols that derive the empty string, by fixed point (CMP-7). */
   private Set<String> nullable() {
     final var nullable = new HashSet<String>();
@@ -534,4 +663,7 @@ public final class Compiler {
     }
     return nullable;
   }
+
+  /** A lowered element and its position. */
+  private record Part(Element element, int position) {}
 }

@@ -23,7 +23,7 @@ public final class ParseEvents {
    * @param graph the token graph being parsed
    * @param start the symbol being parsed
    */
-  public record Start(Graph graph, String start) {}
+  public record Start(Graph graph, String start) implements ParseEvent {}
 
   /**
    * Parsing ends.
@@ -31,7 +31,7 @@ public final class ParseEvents {
    * @param result the result
    * @param elapsed time spent, including lexing
    */
-  public record End(ParseResult result, Duration elapsed) {}
+  public record End(ParseResult result, Duration elapsed) implements ParseEvent {}
 
   /**
    * A production was predicted at a node.
@@ -40,7 +40,7 @@ public final class ParseEvents {
    * @param symbol the symbol predicted
    * @param production the production's id
    */
-  public record Predict(int position, String symbol, int production) {}
+  public record Predict(int position, String symbol, int production) implements ParseEvent {}
 
   /**
    * A token was consumed.
@@ -49,7 +49,7 @@ public final class ParseEvents {
    * @param category the token's category
    * @param text the token's text
    */
-  public record Scan(int position, String category, String text) {}
+  public record Scan(int position, String category, String text) implements ParseEvent {}
 
   /**
    * A constituent was completed.
@@ -60,7 +60,8 @@ public final class ParseEvents {
    * @param production the production's id
    * @param penalty its total penalty
    */
-  public record Complete(int origin, int position, String symbol, int production, long penalty) {}
+  public record Complete(int origin, int position, String symbol, int production, long penalty)
+      implements ParseEvent {}
 
   /**
    * Features written on an element were unified with a child's features.
@@ -78,7 +79,8 @@ public final class ParseEvents {
       Structure completed,
       Structure target,
       Optional<Structure> result,
-      Map<String, Value> bindings) {
+      Map<String, Value> bindings)
+      implements ParseEvent {
     public Unification {
       bindings = Map.copyOf(bindings);
     }
@@ -94,7 +96,8 @@ public final class ParseEvents {
    * @param penalty the weights of false soft groups, when it passed
    */
   public record ConstraintEval(
-      int position, String symbol, String expression, boolean passed, long penalty) {}
+      int position, String symbol, String expression, boolean passed, long penalty)
+      implements ParseEvent {}
 
   /**
    * A node's agenda was finished.
@@ -102,7 +105,7 @@ public final class ParseEvents {
    * @param position the node
    * @param states the states in its chart
    */
-  public record Position(int position, int states) {}
+  public record Position(int position, int states) implements ParseEvent {}
 
   /**
    * No token matched at a position, so the lexer produced an error token (S-L5).
@@ -111,7 +114,7 @@ public final class ParseEvents {
    * @param token the unmatched text
    * @param expected elements the chart expected there
    */
-  public record Unexpected(int position, String token, Set<String> expected) {
+  public record Unexpected(int position, String token, Set<String> expected) implements ParseEvent {
     public Unexpected {
       expected = Set.copyOf(expected);
     }
