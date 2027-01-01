@@ -31,14 +31,14 @@ in [MIGRATION.md](MIGRATION.md).
 <dependency>
     <groupId>com.libdbm</groupId>
     <artifactId>unifica</artifactId>
-    <version>3.0.0</version>
+    <version>3.0.1</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'com.libdbm:unifica:3.0.0'
+implementation 'com.libdbm:unifica:3.0.1'
 ```
 
 ## Quick start

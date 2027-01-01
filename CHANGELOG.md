@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.1]
+
+### Fixed
+
+- Building the tree of a long `+` or `*` list takes linear time (S-T2). It was quadratic.
+
 ## [3.0.0]
 
 3.0.0 fixes wrong trees and unbounded parses found in a review of 2.1.0, and removes API that nothing used. See

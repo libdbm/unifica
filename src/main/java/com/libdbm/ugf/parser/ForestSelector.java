@@ -283,9 +283,9 @@ final class ForestSelector {
     return chosen;
   }
 
-  /** The tree of the selected derivation of {@code chosen}. */
+  /** The tree of the selected derivation of {@code chosen}, whose production is the root. */
   ParseTree tree(final State chosen) {
-    return build(chosen, selected, null).getFirst();
+    return build(chosen, selected);
   }
 
   /**
@@ -622,24 +622,23 @@ final class ForestSelector {
   }
 
   /**
-   * The trees for a state: one node, or its children spliced if it is auxiliary (S-P8). An explicit
-   * stack replaces recursion, so deep trees cannot exhaust the stack.
+   * The tree of the one child of {@code root}, the auxiliary root. Every other auxiliary
+   * constituent adds its children to the node around it (S-P8), which takes linear time however
+   * deep a repetition nests. An explicit stack replaces recursion, so deep trees cannot exhaust the
+   * stack.
    */
-  private List<ParseTree> build(final State state, final Best best, final String label) {
+  private ParseTree build(final State root, final Best best) {
     final var stack = new ArrayDeque<Construction>();
-    stack.push(new Construction(state, label, path(best)));
-    List<ParseTree> finished = null;
+    stack.push(new Construction(root, null, path(best), new ArrayList<>()));
     while (true) {
       final var frame = stack.peek();
-      if (finished != null) {
-        frame.children.addAll(finished);
-        finished = null;
-      }
       if (frame.index == frame.path.size()) {
         stack.pop();
-        finished = frame.finish();
         if (stack.isEmpty()) {
-          return finished;
+          return frame.children.getFirst();
+        }
+        if (!frame.state.production.auxiliary()) {
+          stack.peek().children.add(frame.finish());
         }
         continue;
       }
@@ -650,7 +649,12 @@ final class ForestSelector {
       final var step = frame.path.get(frame.index++);
       switch (step.link().child()) {
         case State constituent ->
-            stack.push(new Construction(constituent, element.label(), path(step.inner())));
+            stack.push(
+                new Construction(
+                    constituent,
+                    element.label(),
+                    path(step.inner()),
+                    constituent.production.auxiliary() ? frame.children : new ArrayList<>()));
         case Child.Token(var edge) -> frame.children.add(token(edge, element));
       }
     }
@@ -832,28 +836,32 @@ final class ForestSelector {
     private final State state;
     private final String label;
     private final List<Best> path;
-    private final List<ParseTree> children = new ArrayList<>();
+
+    /** The children, shared with the enclosing node if the state is auxiliary. */
+    private final List<ParseTree> children;
+
     private int index;
 
-    Construction(final State state, final String label, final List<Best> path) {
+    Construction(
+        final State state,
+        final String label,
+        final List<Best> path,
+        final List<ParseTree> children) {
       this.state = state;
       this.label = label;
       this.path = path;
+      this.children = children;
     }
 
-    List<ParseTree> finish() {
-      if (state.production.auxiliary()) {
-        return children;
-      }
+    ParseTree finish() {
       final var start = state.start >= 0 ? state.start : state.origin.offset();
-      return List.of(
-          new ParseTree.Node(
-              state.symbol(),
-              label,
-              children,
-              state.features,
-              start,
-              state.start >= 0 ? state.end.offset() : start));
+      return new ParseTree.Node(
+          state.symbol(),
+          label,
+          children,
+          state.features,
+          start,
+          state.start >= 0 ? state.end.offset() : start);
     }
   }
 }

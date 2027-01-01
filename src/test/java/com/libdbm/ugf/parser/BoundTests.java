@@ -483,6 +483,17 @@ class BoundTests {
     assertEquals(Stop.DEADLINE, result.stop().resource());
   }
 
+  /** Building the tree of a long list takes linear time. */
+  @Test
+  void testLongList() {
+    final var parser = parser("start S; S --> A+; A --> 'a';", Limits.NONE);
+
+    final var result = assertTimeoutPreemptively(LIMIT, () -> parser.parse("a ".repeat(200_000)));
+
+    final var root = assertInstanceOf(ParseTree.Node.class, result.tree());
+    assertEquals(200_000, root.children().size());
+  }
+
   /** Choosing among the derivations of a long ambiguous list takes linear time. */
   @Test
   void testAmbiguousList() {
